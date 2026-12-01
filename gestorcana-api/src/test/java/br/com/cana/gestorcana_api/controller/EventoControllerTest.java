@@ -2,6 +2,7 @@ package br.com.cana.gestorcana_api.controller;
 
 import br.com.cana.gestorcana_api.entity.Evento;
 import br.com.cana.gestorcana_api.service.EventoService;
+import br.com.cana.gestorcana_api.service.PartidaService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -31,6 +32,10 @@ class EventoControllerTest {
 
     @MockBean
     private EventoService eventoService;
+
+    // O EventoController também injeta o PartidaService (rotas da tela ao vivo)
+    @MockBean
+    private PartidaService partidaService;
 
     @Autowired
     private ObjectMapper objectMapper;

@@ -1,5 +1,7 @@
 package br.com.cana.gestorcana_api.controller;
 
+import br.com.cana.gestorcana_api.entity.Temporada;
+import br.com.cana.gestorcana_api.repository.TemporadaRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +22,9 @@ class PartidaControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private TemporadaRepository temporadaRepository;
 
     @Test
     @DisplayName("1. Deve listar todas as partidas da temporada com sucesso")
@@ -42,16 +47,22 @@ class PartidaControllerTest {
     @Test
     @DisplayName("3. Deve salvar nova partida enviando temporadaId correto")
     void deveSalvarNovaPartida() throws Exception {
+        // O banco de teste nasce vazio: cria a temporada aqui (desfeita no rollback).
+        // Ano sem dados reais e ENCERRADA, para não colidir com a única VIGENTE permitida.
+        Temporada temporada = new Temporada();
+        temporada.setAno(2099);
+        int temporadaId = temporadaRepository.saveAndFlush(temporada).getId();
+
         // Usa a propriedade 'temporadaId' exata da Entity Partida.java
         String partidaJson = """
             {
-                "temporadaId": 2026,
+                "temporadaId": %d,
                 "dataPartida": "2026-08-08",
                 "nomePartida": "Partida de Teste Automático",
                 "golsTimeAzul": 2,
                 "golsTimeVermelho": 1
             }
-            """;
+            """.formatted(temporadaId);
 
         mockMvc.perform(post("/partidas")
                 .contentType(MediaType.APPLICATION_JSON)

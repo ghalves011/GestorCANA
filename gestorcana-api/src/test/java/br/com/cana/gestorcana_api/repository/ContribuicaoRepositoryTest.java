@@ -6,14 +6,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** Testa a consulta no PostgreSQL de verdade. Perfil local fixo: nunca usa o banco de produção. */
+/** Testa a consulta no PostgreSQL de verdade, no banco local gestorcana_test (ver src/test/resources/application.properties). */
 @SpringBootTest
-@ActiveProfiles("local")
 @Transactional // Rollback automático
 class ContribuicaoRepositoryTest {
 
