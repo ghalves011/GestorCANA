@@ -17,7 +17,7 @@ void main() {
     expect(app.title, 'GestorCANA');
 
     expect(find.text('CADASTRO'), findsOneWidget);
-    expect(find.text('CONTRIBUIÇÃO'), findsOneWidget);
+    expect(find.text('FINANCEIRO'), findsOneWidget);
     expect(find.text('PARTIDAS'), findsOneWidget);
     expect(find.text('ESTATÍSTICAS'), findsOneWidget);
   });

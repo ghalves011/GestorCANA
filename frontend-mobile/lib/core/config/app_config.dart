@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'modo_teste.dart';
+
 /// Single source of truth for the backend base URL.
 ///
 /// The backend's eventual public URL isn't decided yet, so this is kept as
@@ -44,6 +46,15 @@ class AppConfig {
   static Future<void> resetBaseUrl() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await prefs.remove(_prefsKey);
+  }
+
+  /// Endereço e chave usados ao abrir o app: os do modo de teste (--dart-define,
+  /// só em debug) têm prioridade sobre os salvos. Só LÊ as Configurações.
+  static Future<({String baseUrl, String apiKey})> conexaoInicial(ModoTeste modo) async {
+    return (
+      baseUrl: modo.apiUrl ?? await getBaseUrl(),
+      apiKey: modo.apiKey ?? await getApiKey(),
+    );
   }
 
   // Chave de acesso enviada no cabeçalho X-API-KEY. A API exige essa chave em

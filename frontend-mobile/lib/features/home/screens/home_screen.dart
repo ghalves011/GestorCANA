@@ -38,10 +38,11 @@ class HomeScreen extends StatelessWidget {
                     onTap: () => context.push('/jogadores/novo'),
                   ),
                   const SizedBox(height: 16),
+                  // Submenu com Contribuições e Despesas (e, num próximo cartão, Caixa)
                   _MenuButton(
-                    label: 'CONTRIBUIÇÃO',
-                    icon: Icons.payments_outlined,
-                    onTap: () => context.push('/contribuicoes'),
+                    label: 'FINANCEIRO',
+                    icon: Icons.account_balance_wallet_outlined,
+                    onTap: () => context.push('/financeiro'),
                   ),
                   const SizedBox(height: 16),
                   _MenuButton(

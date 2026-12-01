@@ -1,13 +1,17 @@
 name: gestorcana_mobile
 description: "GestorCANA - gestão de time de futebol amador (cliente mobile)."
 publish_to: 'none'
-version: 1.0.3+3
+version: 1.0.4+4
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
 
 dependencies:
   flutter:
+    sdk: flutter
+
+  # Textos padrão do sistema em pt-BR (seletor de data, OK/Cancelar, menus...)
+  flutter_localizations:
     sdk: flutter
 
   cupertino_icons: ^1.0.8
@@ -24,8 +28,8 @@ dependencies:
   # Local persistence (base URL override, last-used season, etc.)
   shared_preferences: ^2.3.3
 
-  # Dates / currency (pt-BR)
-  intl: ^0.19.0
+  # Dates / currency (pt-BR). 0.20 porque o flutter_localizations deste SDK exige ^0.20.3
+  intl: ^0.20.3
 
   # WhatsApp deep link / generic URL launching
   url_launcher: ^6.3.1
