@@ -22,7 +22,8 @@ import java.security.MessageDigest;
  * Rotas protegidas:
  * - qualquer DELETE;
  * - POST /temporadas e POST /temporadas/virada;
- * - PUT /temporadas/{id}.
+ * - PUT /temporadas/{id};
+ * - POST /despesas e PUT /despesas/{id}.
  *
  * Todas as outras rotas (GETs, partidas, jogadores, contribuições) continuam abertas.
  * Se a chave não estiver configurada, as rotas protegidas respondem 401 (falha fechada),
@@ -48,7 +49,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     void avisarSeSemChave() {
         if (chaveConfigurada.length == 0) {
             log.warn("gestorcana.api-key não configurada (GESTORCANA_API_KEY vazia): "
-                    + "DELETE e as alterações de temporada vão responder 401.");
+                    + "DELETE, as alterações de temporada e o cadastro de despesas vão responder 401.");
         }
     }
 
@@ -73,10 +74,12 @@ public class ApiKeyFilter extends OncePerRequestFilter {
 
         String caminho = normalizar(urlPathHelper.getPathWithinApplication(request));
         if ("POST".equalsIgnoreCase(metodo)) {
-            return caminho.equals("/temporadas") || caminho.equals("/temporadas/virada");
+            return caminho.equals("/temporadas") || caminho.equals("/temporadas/virada")
+                    || caminho.equals("/despesas") || caminho.startsWith("/despesas/");
         }
         if ("PUT".equalsIgnoreCase(metodo)) {
-            return caminho.startsWith("/temporadas/");
+            return caminho.startsWith("/temporadas/")
+                    || caminho.equals("/despesas") || caminho.startsWith("/despesas/");
         }
         return false;
     }

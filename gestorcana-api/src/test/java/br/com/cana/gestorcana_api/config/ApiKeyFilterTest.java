@@ -93,6 +93,31 @@ class ApiKeyFilterTest {
     }
 
     @Test
+    @DisplayName("POST e PUT de despesas exigem chave (inclusive com barra extra); GET continua aberto")
+    void rotasDeDespesaProtegidas() throws Exception {
+        String[][] protegidas = {
+                {"POST", "/despesas"}, {"POST", "/despesas/"}, {"POST", "//despesas"},
+                {"PUT", "/despesas/7"}, {"PUT", "//despesas//7/"}, {"DELETE", "/despesas/7"},
+        };
+        for (String[] r : protegidas) {
+            MockFilterChain chain = new MockFilterChain();
+            assertBarrado(executar(filtro, new MockHttpServletRequest(r[0], r[1]), chain), chain);
+        }
+
+        MockHttpServletRequest comChave = new MockHttpServletRequest("POST", "/despesas");
+        comChave.addHeader(ApiKeyFilter.CABECALHO, CHAVE_TESTE);
+        MockFilterChain chainComChave = new MockFilterChain();
+        executar(filtro, comChave, chainComChave);
+        assertNotNull(chainComChave.getRequest(), "POST /despesas com a chave certa deveria passar");
+
+        for (String caminho : new String[] {"/despesas", "/despesas/7", "/despesas/tipos"}) {
+            MockFilterChain chain = new MockFilterChain();
+            executar(filtro, new MockHttpServletRequest("GET", caminho), chain);
+            assertNotNull(chain.getRequest(), "GET " + caminho + " deveria passar sem chave");
+        }
+    }
+
+    @Test
     @DisplayName("Chave não configurada → 401 nas rotas protegidas (falha fechada)")
     void semChaveConfigurada() throws Exception {
         ApiKeyFilter semChave = new ApiKeyFilter("");

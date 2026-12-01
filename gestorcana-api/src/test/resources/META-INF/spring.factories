@@ -1,0 +1,2 @@
+# Só existe nos testes: trava que impede qualquer teste de usar outro banco além do gestorcana_test
+org.springframework.boot.env.EnvironmentPostProcessor=br.com.cana.gestorcana_api.suporte.GuardaBancoDeTeste

@@ -39,8 +39,9 @@ public class TelaMenuPrincipalView extends JFrame {
         ImagemUtil.BotaoGradienteCANA btnCadastro = new ImagemUtil.BotaoGradienteCANA("CADASTRO");
         btnCadastro.addActionListener(e -> new FormJogadorView().setVisible(true));
 
-        ImagemUtil.BotaoGradienteCANA btnContribuicao = new ImagemUtil.BotaoGradienteCANA("CONTRIBUIÇÃO");
-        btnContribuicao.addActionListener(e -> new ContribuicaoView().setVisible(true));
+        // Submenu com Contribuições e Despesas (e, num próximo cartão, Caixa)
+        ImagemUtil.BotaoGradienteCANA btnFinanceiro = new ImagemUtil.BotaoGradienteCANA("FINANCEIRO");
+        btnFinanceiro.addActionListener(e -> new TelaMenuFinanceiroView().setVisible(true));
 
         ImagemUtil.BotaoGradienteCANA btnPartidas = new ImagemUtil.BotaoGradienteCANA("PARTIDAS");
         btnPartidas.addActionListener(e -> new TelaMenuPartidaView().setVisible(true));
@@ -52,7 +53,7 @@ public class TelaMenuPrincipalView extends JFrame {
         painelBotoes.add(Box.createVerticalGlue());
         painelBotoes.add(btnCadastro);
         painelBotoes.add(Box.createVerticalStrut(25));
-        painelBotoes.add(btnContribuicao);
+        painelBotoes.add(btnFinanceiro);
         painelBotoes.add(Box.createVerticalStrut(25));
         painelBotoes.add(btnPartidas);
         painelBotoes.add(Box.createVerticalStrut(25));
