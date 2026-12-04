@@ -46,6 +46,7 @@ class EstatisticasAvulsoTest {
     private final Jogador ana = jogador(1, "Ana");
     private final Jogador bia = jogador(2, "Bia");
     private final Jogador visitante = jogador(3, "Carlos"); // vira "AVULSO 1" no meio do teste
+    private final Jogador goleiro = jogador(4, "Dida");
     private final List<Partida> partidas = new ArrayList<>();
     private final List<JogadorPartida> gravadas = new ArrayList<>();
 
@@ -69,8 +70,11 @@ class EstatisticasAvulsoTest {
         atuacao(2, 10, 1, 0, 0);
         atuacao(1, 11, 0, 0, 0);
         atuacao(3, 11, 0, 1, 0);
+        atuacao(4, 10, 0, 0, 0);
+        atuacao(4, 11, 0, 0, 0);
+        goleiro.setPosicao("Goleiro");
 
-        when(jogadorRepository.findAll()).thenReturn(Arrays.asList(ana, bia, visitante));
+        when(jogadorRepository.findAll()).thenReturn(Arrays.asList(ana, bia, visitante, goleiro));
         when(partidaRepository.findByTemporadaId(TEMPORADA)).thenAnswer(inv -> new ArrayList<>(partidas));
         when(jogadorPartidaRepository.findByJogadorId(anyInt())).thenAnswer(inv -> gravadas.stream()
                 .filter(jp -> jp.getJogadorId().equals(inv.getArgument(0))).toList());
@@ -120,6 +124,10 @@ class EstatisticasAvulsoTest {
         assertArrayEquals(linha(antes, "Bia"), linha(depois, "Bia"));
         assertArrayEquals(new Object[] {"Ana", "1", "1", "0", "100%"}, linha(depois, "Ana"));
         assertArrayEquals(new Object[] {"Bia", "1", "0", "0", "50%"}, linha(depois, "Bia"));
+
+        // O goleiro (isento de mensalidade, fora de Contribuições) continua nas Estatísticas
+        assertArrayEquals(linha(antes, "Dida"), linha(depois, "Dida"));
+        assertArrayEquals(new Object[] {"Dida", "0", "0", "0", "100%"}, linha(depois, "Dida"));
 
         // Placar e totais das partidas continuam contando o avulso
         assertEquals(3, partidas.get(0).getGolsTimeAzul());

@@ -322,10 +322,11 @@ class ContribuicaoServiceTest {
     // --- Avulso (RN23) ---
 
     @Test
-    @DisplayName("Avulso: não recebe lote; goleiro recebe")
-    void loteSemAvulso() {
+    @DisplayName("Lote: goleiros e avulsos (isentos) não recebem; jogador comum recebe")
+    void loteSemIsentos() {
         Jogador comum = jogador("Fulano Lote", "Meia");
         Jogador goleiro = jogador("Goleiro Lote", "Goleiro");
+        Jogador goleiroReserva = jogador("Outro Goleiro", " goleiro reserva ");
         Jogador avulso = jogador("AVULSO Lote", "Zagueiro");
         Jogador avulsoAcento = jogador("Visitante Avúlso", "Meia");
 
@@ -335,34 +336,50 @@ class ContribuicaoServiceTest {
                 .collect(java.util.stream.Collectors.groupingBy(Contribuicao::getJogadorId,
                         java.util.stream.Collectors.counting()));
         assertEquals(12L, porJogador.get(comum.getId()));
-        assertEquals(12L, porJogador.get(goleiro.getId()));
+        assertNull(porJogador.get(goleiro.getId()));
+        assertNull(porJogador.get(goleiroReserva.getId()));
         assertNull(porJogador.get(avulso.getId()));
         assertNull(porJogador.get(avulsoAcento.getId()));
     }
 
-    @Test
-    @DisplayName("Avulso: fora das duas matrizes, mas as contribuições dele continuam no banco")
-    void matrizSemAvulso() {
-        Jogador comum = jogadorComLote();
-        Jogador avulso = jogador("Avulso Matriz", "Meia");
+    /** Grava um mês pendente para o jogador, como se tivesse vindo de um lote antigo. */
+    private void contribuicaoAntiga(Jogador j) {
         Contribuicao antiga = new Contribuicao();
-        antiga.setJogadorId(avulso.getId());
+        antiga.setJogadorId(j.getId());
         antiga.setAno(ANO);
         antiga.setMes(1);
         antiga.setMensalidade(CINQUENTA);
         antiga.setValor(CINQUENTA);
         antiga.setSituacao(SituacaoContribuicao.PENDENTE);
         contribuicaoRepository.saveAndFlush(antiga);
+    }
 
-        List<Object[]> legada = service.obterMatrizContribuicoes(ANO, "");
-        assertTrue(legada.stream().anyMatch(l -> comum.getId().equals(l[0])));
-        assertTrue(legada.stream().noneMatch(l -> avulso.getId().equals(l[0])));
+    @Test
+    @DisplayName("Goleiros e avulsos: fora das duas matrizes e da busca, mas as contribuições continuam no banco")
+    void matrizSemIsentos() {
+        Jogador comum = jogadorComLote();
+        Jogador avulso = jogador("Avulso Matriz", "Meia");
+        Jogador goleiro = jogador("Goleiro Matriz", "Goleiro");
+        goleiro.setApelido("Paredão");
+        jogadorRepository.saveAndFlush(goleiro);
+        contribuicaoAntiga(avulso);
+        contribuicaoAntiga(goleiro);
 
-        List<LinhaContribuicaoDTO> detalhada = service.obterMatrizDetalhada(ANO, "");
-        assertTrue(detalhada.stream().anyMatch(l -> comum.getId().equals(l.jogadorId())));
-        assertTrue(detalhada.stream().noneMatch(l -> avulso.getId().equals(l.jogadorId())));
+        for (String busca : new String[] {"", "Goleiro Matriz", "Paredão", "Avulso Matriz"}) {
+            List<Object[]> legada = service.obterMatrizContribuicoes(ANO, busca);
+            assertTrue(legada.stream().noneMatch(l -> avulso.getId().equals(l[0])), "avulso, busca: " + busca);
+            assertTrue(legada.stream().noneMatch(l -> goleiro.getId().equals(l[0])), "goleiro, busca: " + busca);
 
+            List<LinhaContribuicaoDTO> detalhada = service.obterMatrizDetalhada(ANO, busca);
+            assertTrue(detalhada.stream().noneMatch(l -> avulso.getId().equals(l.jogadorId())), "avulso, busca: " + busca);
+            assertTrue(detalhada.stream().noneMatch(l -> goleiro.getId().equals(l.jogadorId())), "goleiro, busca: " + busca);
+        }
+        assertTrue(service.obterMatrizContribuicoes(ANO, "").stream().anyMatch(l -> comum.getId().equals(l[0])));
+        assertTrue(service.obterMatrizDetalhada(ANO, "").stream().anyMatch(l -> comum.getId().equals(l.jogadorId())));
+
+        // Nada foi apagado
         assertTrue(contribuicaoRepository.findByJogadorIdAndMesAndAno(avulso.getId(), 1, ANO).isPresent());
+        assertTrue(contribuicaoRepository.findByJogadorIdAndMesAndAno(goleiro.getId(), 1, ANO).isPresent());
     }
 
     @Test

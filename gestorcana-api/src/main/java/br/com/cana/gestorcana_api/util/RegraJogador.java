@@ -12,12 +12,15 @@ import java.util.Locale;
  * Regras de cadastro do jogador num lugar só.
  * Toda consulta, tela e contagem usa estes métodos: não repita as condições.
  *
- * - Goleiro: posição contém "GOLEIRO". É isento de mensalidade, mas recebe lote
- *   e aparece em Contribuições e Estatísticas.
+ * - Goleiro: posição contém "GOLEIRO". É isento de mensalidade: não recebe lote e
+ *   não aparece em Contribuições, mas aparece normalmente nas Estatísticas.
  * - Avulso (RN23): nome contém "avulso" (sem diferenciar maiúsculas e acentos).
  *   Cadastro genérico para visitantes: isento, sem lote, fora de Contribuições e
  *   oculto na tabela de Estatísticas. Os gols, cartões e presenças dele continuam
  *   gravados e contando em todos os cálculos.
+ *
+ * As contribuições já gravadas de goleiros e avulsos continuam no banco: só deixam
+ * de aparecer e de contar.
  */
 public final class RegraJogador {
 
@@ -39,9 +42,12 @@ public final class RegraJogador {
         return ehGoleiro(j) || ehAvulso(j);
     }
 
-    /** Recebe lote de contribuições e aparece na matriz de Contribuições. */
+    /**
+     * Recebe lote de contribuições e aparece nas matrizes de Contribuições (e na busca delas).
+     * Nenhum isento de mensalidade (goleiro ou avulso) participa.
+     */
     public static boolean participaDasContribuicoes(Jogador j) {
-        return !ehAvulso(j);
+        return !isentoMensalidade(j);
     }
 
     /** Aparece como linha na tabela de Estatísticas (só a exibição; os números não mudam). */

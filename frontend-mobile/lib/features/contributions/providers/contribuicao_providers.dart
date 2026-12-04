@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
 import '../data/contribuicao_repository.dart';
-import '../models/contribuicao_row.dart';
+import '../models/contribuicao_linha.dart';
 
 final Provider<ContribuicaoRepository> contribuicaoRepositoryProvider = Provider<ContribuicaoRepository>(
   (Ref ref) => ContribuicaoRepository(ref.watch(dioProvider)),
@@ -22,6 +22,6 @@ class ContribuicaoFiltro {
 }
 
 final contribuicaoMatrizProvider =
-    FutureProvider.family<List<ContribuicaoRow>, ContribuicaoFiltro>((Ref ref, ContribuicaoFiltro filtro) {
+    FutureProvider.family<List<ContribuicaoLinha>, ContribuicaoFiltro>((Ref ref, ContribuicaoFiltro filtro) {
   return ref.watch(contribuicaoRepositoryProvider).listarMatriz(ano: filtro.ano, busca: filtro.busca);
 });

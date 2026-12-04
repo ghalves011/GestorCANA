@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gestorcana_mobile/features/contributions/models/contribuicao_row.dart';
+import 'package:gestorcana_mobile/features/contributions/models/contribuicao_linha.dart';
 import 'package:gestorcana_mobile/features/matches/models/grid_historico_row.dart';
 import 'package:gestorcana_mobile/features/matches/models/partida.dart';
 import 'package:gestorcana_mobile/features/statistics/models/estatistica_row.dart';
@@ -39,22 +39,47 @@ void main() {
     });
   });
 
-  group('ContribuicaoRow.fromObjectArrayRow', () {
-    test('parses a 14-field Object[] row with 12 month booleans', () {
-      final List<dynamic> row = <dynamic>[
-        10, 'Zico', true, false, 1, 0, true, true, false, false, true, false, true, false,
-      ];
-      final ContribuicaoRow parsed = ContribuicaoRow.fromObjectArrayRow(row);
-      expect(parsed.jogadorId, 10);
-      expect(parsed.nomeExibir, 'Zico');
-      expect(parsed.meses, hasLength(12));
-      expect(parsed.pagoNoMes(1), isTrue);
-      expect(parsed.pagoNoMes(2), isFalse);
-      expect(parsed.pagoNoMes(3), isTrue); // arrives as int 1
+  group('ContribuicaoLinha.fromJson', () {
+    test('lê apelido, nome completo e os 12 meses (null = cobrança não gerada)', () {
+      final ContribuicaoLinha linha = ContribuicaoLinha.fromJson(<String, dynamic>{
+        'jogadorId': 10,
+        'nome': 'Zico',
+        'apelido': 'Zico',
+        'nomeCompleto': 'Arthur Antunes Coimbra',
+        'meses': <dynamic>[
+          <String, dynamic>{'mes': 1, 'situacao': 'PAGO', 'mensalidade': 50.0, 'desconto': 0, 'valorDevido': 50.0,
+            'valor': 50.0, 'divida': false, 'descontoIntegral': false},
+          <String, dynamic>{'mes': 2, 'situacao': 'DM', 'mensalidade': 50.0, 'desconto': 0, 'valorDevido': 50.0,
+            'valor': 0, 'divida': false, 'descontoIntegral': false},
+          <String, dynamic>{'mes': 3, 'situacao': 'PENDENTE', 'mensalidade': 50.0, 'desconto': 20.5,
+            'valorDevido': 29.5, 'valor': 50.0, 'divida': true, 'descontoIntegral': false},
+          null, null, null, null, null, null, null, null, null,
+        ],
+      });
+      expect(linha.jogadorId, 10);
+      expect(linha.apelidoOuNome, 'Zico');
+      expect(linha.nomeOuApelido, 'Arthur Antunes Coimbra');
+      expect(linha.meses, hasLength(12));
+      expect(linha.mes(1)!.pago, isTrue);
+      expect(linha.mes(2)!.emDm, isTrue);
+      expect(linha.mes(3)!.descontoCentavos, 2050);
+      expect(linha.mes(3)!.valorDevidoCentavos, 2950);
+      expect(linha.mes(3)!.divida, isTrue);
+      expect(linha.mes(12), isNull);
     });
 
-    test('throws a clear FormatException when the row is too short', () {
-      expect(() => ContribuicaoRow.fromObjectArrayRow(<dynamic>[1, 'nome']), throwsFormatException);
+    test('sem apelido nem nome completo (API antiga) usa o nome de exibição', () {
+      final ContribuicaoLinha linha = ContribuicaoLinha.fromJson(<String, dynamic>{
+        'jogadorId': 3, 'nome': 'Ana', 'meses': <dynamic>[],
+      });
+      expect(linha.apelidoOuNome, 'Ana');
+      expect(linha.nomeOuApelido, 'Ana');
+      expect(linha.meses, hasLength(12));
+      expect(linha.meses.every((MesContribuicao? m) => m == null), isTrue);
+    });
+
+    test('lança FormatException clara quando a linha não é um objeto', () {
+      expect(() => ContribuicaoLinha.fromJson(<dynamic>[1, 'nome']), throwsFormatException);
     });
   });
 
