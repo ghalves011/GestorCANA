@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import 'core/config/modo_teste.dart';
 import 'core/theme/app_theme.dart';
+import 'features/cash/screens/cash_screen.dart';
 import 'features/contributions/screens/contributions_screen.dart';
 import 'features/expenses/screens/expense_form_screen.dart';
 import 'features/home/screens/finance_menu_screen.dart';
@@ -61,6 +62,10 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/despesas',
       builder: (BuildContext context, GoRouterState state) => const ExpenseFormScreen(),
+    ),
+    GoRoute(
+      path: '/caixa',
+      builder: (BuildContext context, GoRouterState state) => const CashScreen(),
     ),
     GoRoute(
       path: '/estatisticas',

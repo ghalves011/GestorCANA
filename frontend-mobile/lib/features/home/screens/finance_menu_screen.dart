@@ -4,8 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/widgets/app_scaffold.dart';
 
 /// Mirrors TelaMenuFinanceiroView: submenu financeiro (mesmo padrão do
-/// MatchesMenuScreen). Contribuições (tela que já existia) e Despesas.
-/// O Caixa (saldo) entra num próximo cartão, como terceiro botão desta coluna.
+/// MatchesMenuScreen): Contribuições, Despesas e Caixa (saldo, resumo e prestação de contas).
 class FinanceMenuScreen extends StatelessWidget {
   const FinanceMenuScreen({super.key});
 
@@ -40,7 +39,16 @@ class FinanceMenuScreen extends StatelessWidget {
                     label: const Text('DESPESAS'),
                   ),
                 ),
-                // CAIXA: próximo cartão (SizedBox(height: 16) + botão de 64).
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 64,
+                  child: ElevatedButton.icon(
+                    onPressed: () => context.push('/caixa'),
+                    icon: const Icon(Icons.account_balance_wallet_outlined),
+                    label: const Text('CAIXA'),
+                  ),
+                ),
               ],
             ),
           ),
