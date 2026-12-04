@@ -149,6 +149,35 @@ class ApiKeyFilterTest {
     }
 
     @Test
+    @DisplayName("Caixa: todas as rotas exigem chave, inclusive os GET e com barra extra")
+    void rotasDoCaixaProtegidas() throws Exception {
+        String[][] protegidas = {
+                {"GET", "/caixa/saldo"}, {"GET", "/caixa/resumo"}, {"GET", "/caixa/prestacao-contas"},
+                {"GET", "/caixa"}, {"GET", "/caixa/"}, {"GET", "//caixa//saldo/"}, {"POST", "/caixa/saldo"},
+        };
+        for (String[] r : protegidas) {
+            MockFilterChain chain = new MockFilterChain();
+            assertBarrado(executar(filtro, new MockHttpServletRequest(r[0], r[1]), chain), chain);
+        }
+
+        MockHttpServletRequest chaveErrada = new MockHttpServletRequest("GET", "/caixa/saldo");
+        chaveErrada.addHeader(ApiKeyFilter.CABECALHO, "chave-errada");
+        MockFilterChain chainErrada = new MockFilterChain();
+        assertBarrado(executar(filtro, chaveErrada, chainErrada), chainErrada);
+
+        MockHttpServletRequest comChave = new MockHttpServletRequest("GET", "/caixa/saldo");
+        comChave.addHeader(ApiKeyFilter.CABECALHO, CHAVE_TESTE);
+        MockFilterChain chainComChave = new MockFilterChain();
+        executar(filtro, comChave, chainComChave);
+        assertNotNull(chainComChave.getRequest(), "GET /caixa/saldo com a chave certa deveria passar");
+
+        // Rota parecida, mas que não é do caixa, continua aberta
+        MockFilterChain chainOutra = new MockFilterChain();
+        executar(filtro, new MockHttpServletRequest("GET", "/caixas"), chainOutra);
+        assertNotNull(chainOutra.getRequest());
+    }
+
+    @Test
     @DisplayName("Chave não configurada → 401 nas rotas protegidas (falha fechada)")
     void semChaveConfigurada() throws Exception {
         ApiKeyFilter semChave = new ApiKeyFilter("");

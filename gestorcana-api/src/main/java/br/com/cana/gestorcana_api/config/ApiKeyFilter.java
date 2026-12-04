@@ -24,7 +24,8 @@ import java.security.MessageDigest;
  * - POST /temporadas e POST /temporadas/virada;
  * - PUT /temporadas/{id};
  * - POST /despesas e PUT /despesas/{id};
- * - PUT /contribuicoes/dm e PUT /contribuicoes/desconto (D.M e desconto, RF28/RN21).
+ * - PUT /contribuicoes/dm e PUT /contribuicoes/desconto (D.M e desconto, RF28/RN21);
+ * - TODAS as rotas de /caixa/**, inclusive os GET: o saldo é informação da diretoria.
  *
  * Todas as outras rotas (GETs, partidas, jogadores, pagamento e lote de contribuições)
  * continuam abertas.
@@ -51,7 +52,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     void avisarSeSemChave() {
         if (chaveConfigurada.length == 0) {
             log.warn("gestorcana.api-key não configurada (GESTORCANA_API_KEY vazia): "
-                    + "DELETE, as alterações de temporada, o cadastro de despesas, o D.M e o desconto "
+                    + "DELETE, as alterações de temporada, o cadastro de despesas, o D.M, o desconto e o caixa "
                     + "vão responder 401.");
         }
     }
@@ -76,6 +77,10 @@ public class ApiKeyFilter extends OncePerRequestFilter {
         }
 
         String caminho = normalizar(urlPathHelper.getPathWithinApplication(request));
+        // Caixa: qualquer método, inclusive GET (saldo, resumo e prestação de contas)
+        if (caminho.equals("/caixa") || caminho.startsWith("/caixa/")) {
+            return true;
+        }
         if ("POST".equalsIgnoreCase(metodo)) {
             return caminho.equals("/temporadas") || caminho.equals("/temporadas/virada")
                     || caminho.equals("/despesas") || caminho.startsWith("/despesas/");

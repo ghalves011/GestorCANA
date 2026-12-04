@@ -5,19 +5,17 @@ import br.com.cana.util.ImagemUtil;
 
 /**
  * Projeto: Gestor de Partidas CANA
- * Menu Financeiro (mesmo padrão do Menu de Partida): Contribuições e Despesas.
+ * Menu Financeiro (mesmo padrão do Menu de Partida): Contribuições, Despesas e Caixa.
  */
 public class TelaMenuFinanceiroView extends JFrame {
 
     // Três posições de botão, centralizadas na altura do logo (125 a 475).
-    // A terceira fica livre para o botão CAIXA (saldo), que entra num próximo cartão.
     private static final int X_BOTOES = 60;
     private static final int LARGURA_BOTAO = 300;
     private static final int ALTURA_BOTAO = 80;
     private static final int Y_POSICAO_1 = 110;
     private static final int Y_POSICAO_2 = 260;
-    @SuppressWarnings("unused")
-    private static final int Y_POSICAO_3 = 410; // reservado para CAIXA
+    private static final int Y_POSICAO_3 = 410;
 
     public TelaMenuFinanceiroView() {
         // --- CONFIGURAÇÕES DA JANELA ---
@@ -41,7 +39,10 @@ public class TelaMenuFinanceiroView extends JFrame {
         btnDespesas.setBounds(X_BOTOES, Y_POSICAO_2, LARGURA_BOTAO, ALTURA_BOTAO);
         btnDespesas.addActionListener(e -> new FormDespesaView().setVisible(true));
 
-        // CAIXA: próximo cartão, em (X_BOTOES, Y_POSICAO_3, LARGURA_BOTAO, ALTURA_BOTAO).
+        // Saldo, resumo do ano e prestação de contas (RF20, RF21, RF31)
+        ImagemUtil.BotaoGradienteCANA btnCaixa = new ImagemUtil.BotaoGradienteCANA("CAIXA");
+        btnCaixa.setBounds(X_BOTOES, Y_POSICAO_3, LARGURA_BOTAO, ALTURA_BOTAO);
+        btnCaixa.addActionListener(e -> new TelaCaixaView().setVisible(true));
 
         // --- LOGO DO CANA ---
         ImagemUtil.LogoPainelCANA painelLogo = new ImagemUtil.LogoPainelCANA(350, 350);
@@ -49,6 +50,7 @@ public class TelaMenuFinanceiroView extends JFrame {
 
         add(btnContribuicoes);
         add(btnDespesas);
+        add(btnCaixa);
         add(painelLogo);
     }
 }

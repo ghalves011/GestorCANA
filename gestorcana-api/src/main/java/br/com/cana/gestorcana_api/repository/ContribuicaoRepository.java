@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -52,4 +53,53 @@ public interface ContribuicaoRepository extends JpaRepository<Contribuicao, Inte
     @Query("DELETE FROM Contribuicao c WHERE c.jogadorId = :jogadorId "
             + "AND c.situacao = br.com.cana.gestorcana_api.entity.SituacaoContribuicao.PENDENTE")
     void deletarPendentesPorJogador(@Param("jogadorId") Integer jogadorId);
+
+    // --- Caixa (RF20, RF21, RF31): somas e contagens feitas no banco (RNF02) ---
+    //
+    // Entrada = valor de toda contribuição PAGO ou DM (o DM vale R$ 0,00, então soma 0).
+    // PENDENTE nunca entra: o "valor" dele é a mensalidade em aberto, não dinheiro recebido.
+    // Regime de caixa: a entrada conta no mês da data do pagamento; o PAGO sem data
+    // (registro antigo) conta no mês/ano de referência da própria contribuição.
+    // Os isentos não são excluídos das somas: o dinheiro que eles pagaram entrou no caixa.
+
+    /** Soma de todas as entradas, desde o início (todas as temporadas). */
+    @Query(value = "SELECT COALESCE(SUM(c.valor), 0) FROM public.contribuicao c "
+            + "WHERE c.situacao <> 'PENDENTE'", nativeQuery = true)
+    BigDecimal somarEntradas();
+
+    /**
+     * Entradas de meses de caixa anteriores a janeiro de "ano" (o saldo com que o ano começa).
+     */
+    @Query(value = "SELECT COALESCE(SUM(c.valor), 0) FROM public.contribuicao c "
+            + "WHERE c.situacao <> 'PENDENTE' "
+            + "AND COALESCE(CAST(EXTRACT(YEAR FROM c.datapagamento) AS integer), c.ano) < :ano", nativeQuery = true)
+    BigDecimal somarEntradasAntesDoAno(@Param("ano") int ano);
+
+    /** Entradas de cada mês de caixa do ano: linhas [mes, soma]. Meses sem entrada não aparecem. */
+    @Query(value = "SELECT CAST(COALESCE(EXTRACT(MONTH FROM c.datapagamento), c.mes) AS integer) AS mes, "
+            + "SUM(c.valor) AS total "
+            + "FROM public.contribuicao c "
+            + "WHERE c.situacao <> 'PENDENTE' "
+            + "AND COALESCE(CAST(EXTRACT(YEAR FROM c.datapagamento) AS integer), c.ano) = :ano "
+            + "GROUP BY 1", nativeQuery = true)
+    List<Object[]> somarEntradasPorMes(@Param("ano") int ano);
+
+    /**
+     * Contagem por situação das contribuições de um mês de referência (prestação de contas, RN22),
+     * só de jogadores ativos e sem os isentos (goleiros e avulsos, RN23).
+     * Mesmo critério de "ativo" das pendências do resumo da virada. Linhas [situacao, quantidade].
+     */
+    default List<Object[]> contarSituacoesDoMes(Integer ano, Integer mes, Collection<Integer> idsIsentos) {
+        // NOT IN com lista vazia não é SQL válido: -1 nunca é id de jogador.
+        List<Integer> ids = new ArrayList<>(idsIsentos == null ? List.of() : idsIsentos);
+        ids.add(-1);
+        return contarSituacoesDoMesExceto(ano, mes, ids);
+    }
+
+    @Query("SELECT c.situacao, COUNT(c) FROM Contribuicao c WHERE c.ano = :ano AND c.mes = :mes "
+            + "AND c.jogadorId NOT IN :idsIsentos "
+            + "AND c.jogadorId IN (SELECT j.id FROM Jogador j WHERE (j.ativo IS NULL OR j.ativo = true)) "
+            + "GROUP BY c.situacao")
+    List<Object[]> contarSituacoesDoMesExceto(@Param("ano") Integer ano, @Param("mes") Integer mes,
+                                              @Param("idsIsentos") Collection<Integer> idsIsentos);
 }
