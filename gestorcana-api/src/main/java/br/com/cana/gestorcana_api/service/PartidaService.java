@@ -795,6 +795,12 @@ public class PartidaService {
                 continue;
             }
 
+            // Avulso (RN23): só a LINHA dele fica oculta. Os gols, cartões e presenças
+            // continuam gravados e contando no placar, na súmula e nos totais da partida.
+            if (!br.com.cana.gestorcana_api.util.RegraJogador.apareceNasEstatisticas(j)) {
+                continue;
+            }
+
             String presenca = "0%";
             if (totalPartidas > 0) {
                 int porcentagem = (jogosPresente * 100) / totalPartidas;

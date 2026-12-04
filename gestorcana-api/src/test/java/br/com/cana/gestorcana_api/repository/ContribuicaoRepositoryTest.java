@@ -2,11 +2,15 @@ package br.com.cana.gestorcana_api.repository;
 
 import br.com.cana.gestorcana_api.entity.Contribuicao;
 import br.com.cana.gestorcana_api.entity.Jogador;
+import br.com.cana.gestorcana_api.entity.SituacaoContribuicao;
+import br.com.cana.gestorcana_api.util.RegraJogador;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -23,21 +27,31 @@ class ContribuicaoRepositoryTest {
     @Autowired
     private JogadorRepository jogadorRepository;
 
-    private Jogador jogador(String posicao, boolean ativo) {
+    private Jogador jogador(String nome, String posicao, boolean ativo) {
         Jogador j = new Jogador();
-        j.setNome("Teste");
+        j.setNome(nome);
         j.setPosicao(posicao);
         j.setAtivo(ativo);
         return jogadorRepository.saveAndFlush(j);
     }
 
-    private void cobranca(Jogador j, int mes, int pago) {
+    private Jogador jogador(String posicao, boolean ativo) {
+        return jogador("Teste", posicao, ativo);
+    }
+
+    private Contribuicao cobranca(Jogador j, int mes, int pago) {
         Contribuicao c = new Contribuicao();
         c.setJogadorId(j.getId());
         c.setAno(ANO);
         c.setMes(mes);
         c.setPago(pago);
-        contribuicaoRepository.saveAndFlush(c);
+        return contribuicaoRepository.saveAndFlush(c);
+    }
+
+    /** Mesmo caminho do resumo da virada: isentos calculados por RegraJogador. */
+    private long contar(int ultimoMesVencido) {
+        return contribuicaoRepository.contarPendentesVencidas(ANO, ultimoMesVencido,
+                RegraJogador.idsIsentosMensalidade(jogadorRepository.findAll()));
     }
 
     @Test
@@ -46,11 +60,28 @@ class ContribuicaoRepositoryTest {
         cobranca(jogador("Goleiro", true), 1, 0);
         cobranca(jogador(" GOLEIRO ", true), 1, 0);
         cobranca(jogador("goleiro reserva", true), 1, 0);
-        assertEquals(0, contribuicaoRepository.contarPendentesVencidas(ANO, 11));
+        assertEquals(0, contar(11));
 
         cobranca(jogador("Zagueiro", true), 1, 0);
         cobranca(jogador(null, true), 1, 0); // sem posição não é isento
-        assertEquals(2, contribuicaoRepository.contarPendentesVencidas(ANO, 11));
+        assertEquals(2, contar(11));
+    }
+
+    @Test
+    @DisplayName("Pendências: avulsos (nome com \"avulso\", com ou sem acento) nunca contam")
+    void avulsosNaoContam() {
+        cobranca(jogador("AVULSO 1", "Zagueiro", true), 1, 0);
+        cobranca(jogador("Visitante avúlso", "Meia", true), 1, 0);
+        cobranca(jogador("Avulso", null, true), 2, 0);
+        assertEquals(0, contar(11));
+
+        // O apelido não conta: só o nome
+        Jogador comApelido = new Jogador();
+        comApelido.setNome("Fulano");
+        comApelido.setApelido("Avulso");
+        comApelido.setPosicao("Meia");
+        cobranca(jogadorRepository.saveAndFlush(comApelido), 1, 0);
+        assertEquals(1, contar(11));
     }
 
     @Test
@@ -62,6 +93,28 @@ class ContribuicaoRepositoryTest {
         cobranca(ativo, 12, 0);
         cobranca(jogador("Meia", false), 11, 0);
 
-        assertEquals(1, contribuicaoRepository.contarPendentesVencidas(ANO, 11));
+        assertEquals(1, contar(11));
+    }
+
+    @Test
+    @DisplayName("Pendências: D.M e desconto de 100% não são dívida (RN20/RN21); desconto parcial é")
+    void dmEDescontoIntegralNaoContam() {
+        Jogador j = jogador("Meia", true);
+
+        Contribuicao dm = cobranca(j, 1, 0);
+        dm.setSituacao(SituacaoContribuicao.DM);
+        dm.setValor(BigDecimal.ZERO);
+        contribuicaoRepository.saveAndFlush(dm);
+
+        // Desconto de 100% num mês que voltou a PENDENTE (estorno)
+        Contribuicao integral = cobranca(j, 2, 0);
+        integral.setDesconto(integral.getMensalidade());
+        contribuicaoRepository.saveAndFlush(integral);
+
+        Contribuicao parcial = cobranca(j, 3, 0);
+        parcial.setDesconto(new BigDecimal("20.00"));
+        contribuicaoRepository.saveAndFlush(parcial);
+
+        assertEquals(1, contar(11));
     }
 }

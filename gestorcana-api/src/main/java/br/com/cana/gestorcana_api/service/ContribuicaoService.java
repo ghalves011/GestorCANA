@@ -1,13 +1,23 @@
 package br.com.cana.gestorcana_api.service;
 
+import br.com.cana.gestorcana_api.dto.LinhaContribuicaoDTO;
+import br.com.cana.gestorcana_api.dto.MesContribuicaoDTO;
 import br.com.cana.gestorcana_api.entity.Contribuicao;
 import br.com.cana.gestorcana_api.entity.Jogador;
+import br.com.cana.gestorcana_api.entity.SituacaoContribuicao;
+import br.com.cana.gestorcana_api.exception.RecursoNaoEncontradoException;
+import br.com.cana.gestorcana_api.exception.RegraNegocioException;
+import br.com.cana.gestorcana_api.exception.ValidacaoException;
 import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
+import br.com.cana.gestorcana_api.util.RegraJogador;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
@@ -19,6 +29,14 @@ public class ContribuicaoService {
     // fuso do servidor pode já estar um dia (ou mês) à frente do horário real do
     // Brasil à noite, cobrando o mês seguinte antes da hora.
     private static final ZoneId FUSO_BRASIL = ZoneId.of("America/Sao_Paulo");
+
+    static final String MSG_SEM_REGISTRO = "Não existe cobrança para este mês. Gere o lote do ano primeiro.";
+    static final String MSG_DESCONTO_SO_PENDENTE = "Desconto só pode ser aplicado em mês pendente.";
+    static final String MSG_DM_SO_PENDENTE =
+            "D.M só pode ser marcado em mês pendente. Estorne o pagamento antes.";
+    static final String MSG_JA_EM_DM = "Este mês já está em D.M.";
+    static final String MSG_NAO_ESTA_EM_DM = "Este mês não está em D.M.";
+    static final String MSG_PAGAMENTO_EM_DM = "Este mês está em D.M e não recebe pagamento. Remova o D.M antes.";
 
     @Autowired
     private ContribuicaoRepository contribuicaoRepository;
@@ -44,7 +62,7 @@ public class ContribuicaoService {
 
         Optional<Contribuicao> opt = contribuicaoRepository.findByJogadorIdAndMesAndAno(c.getJogadorId(), c.getMes(),
                 c.getAno());
-        if (opt.isPresent() && opt.get().getPago() != null && opt.get().getPago() == 1) {
+        if (opt.isPresent() && opt.get().getSituacaoEfetiva() != SituacaoContribuicao.PENDENTE) {
             return "Já existe cobrança para este período.";
         }
 
@@ -52,9 +70,17 @@ public class ContribuicaoService {
         return "OK";
     }
 
+    /**
+     * Gera os 12 meses pendentes do ano para os jogadores ativos.
+     * Avulsos (RN23) não recebem lote. Meses que já existem não são tocados.
+     */
     public String gerarLoteAnual(int ano, double valor) {
+        if (valor <= 0) {
+            return "Valor inválido.";
+        }
         List<Jogador> jogadores = jogadorRepository.findAll().stream()
                 .filter(Jogador::getAtivo)
+                .filter(RegraJogador::participaDasContribuicoes)
                 .collect(java.util.stream.Collectors.toList());
         if (jogadores == null || jogadores.isEmpty()) {
             return "Nenhum jogador cadastrado para gerar o lote.";
@@ -69,6 +95,7 @@ public class ContribuicaoService {
             chavesExistentes.add(c.getJogadorId() + "-" + c.getMes());
         }
 
+        BigDecimal mensalidade = dinheiro(valor);
         List<Contribuicao> loteNovos = new java.util.ArrayList<>();
         for (Jogador jogador : jogadores) {
             for (int mes = 1; mes <= 12; mes++) {
@@ -78,8 +105,10 @@ public class ContribuicaoService {
                     c.setJogadorId(jogador.getId());
                     c.setAno(ano);
                     c.setMes(mes);
-                    c.setValor(java.math.BigDecimal.valueOf(valor));
-                    c.setPago(0);
+                    c.setMensalidade(mensalidade);
+                    c.setDesconto(BigDecimal.ZERO);
+                    c.setValor(mensalidade);
+                    c.setSituacao(SituacaoContribuicao.PENDENTE);
                     loteNovos.add(c);
                 }
             }
@@ -94,21 +123,34 @@ public class ContribuicaoService {
         return "Nenhuma nova cobrança precisou ser gerada (todas já existem).";
     }
 
+    /**
+     * Registra o pagamento do mês.
+     * Com o mês já gerado, grava o valor devido (mensalidade - desconto) calculado aqui:
+     * o "valor" enviado pelo cliente é ignorado. Ele só vale quando o mês ainda não existe.
+     * Mês em D.M não recebe pagamento (409).
+     */
+    @Transactional
     public String registrarPagamento(int jogadorId, int mes, int ano, double valor) {
-        if (valor <= 0) {
-            return "Valor inválido.";
+        Optional<Contribuicao> opt = contribuicaoRepository.findByJogadorIdAndMesAndAno(jogadorId, mes, ano);
+        Contribuicao c;
+        if (opt.isPresent()) {
+            c = opt.get();
+            if (c.getSituacaoEfetiva() == SituacaoContribuicao.DM) {
+                throw new RegraNegocioException(MSG_PAGAMENTO_EM_DM);
+            }
+        } else {
+            if (valor <= 0) {
+                return "Valor inválido.";
+            }
+            c = new Contribuicao();
+            c.setJogadorId(jogadorId);
+            c.setMes(mes);
+            c.setAno(ano);
+            c.setMensalidade(dinheiro(valor));
+            c.setDesconto(BigDecimal.ZERO);
         }
 
-        Optional<Contribuicao> opt = contribuicaoRepository.findByJogadorIdAndMesAndAno(jogadorId, mes, ano);
-        Contribuicao c = opt.orElseGet(Contribuicao::new);
-
-        c.setJogadorId(jogadorId);
-        c.setMes(mes);
-        c.setAno(ano);
-        c.setPago(1);
-        c.setDataPagamento(LocalDate.now(FUSO_BRASIL));
-        c.setValor(BigDecimal.valueOf(valor));
-
+        quitar(c);
         contribuicaoRepository.save(c);
 
         // Atualiza a flag mensalidadeEmDia do Jogador
@@ -127,18 +169,18 @@ public class ContribuicaoService {
         if (jOpt.isPresent()) {
             Jogador j = jOpt.get();
             if (Boolean.TRUE.equals(j.getEstaSuspenso()))
-                return false; // Barrado por suspensÃ£o de cartões!
+                return false; // Barrado por suspensão de cartões!
 
-            // Goleiros são isentos de mensalidade: cadastro (e não estar suspenso) já
-            // basta para poderem ser escalados.
-            if (j.getPosicao() != null && j.getPosicao().toUpperCase().trim().contains("GOLEIRO"))
+            // Goleiros e avulsos são isentos de mensalidade (RegraJogador): cadastro
+            // (e não estar suspenso) já basta para poderem ser escalados.
+            if (RegraJogador.isentoMensalidade(j))
                 return true;
 
             java.time.LocalDate hoje = java.time.LocalDate.now(FUSO_BRASIL);
             int mesAtual = hoje.getMonthValue();
             int anoAtual = hoje.getYear();
 
-            // Identifica o mÃªs de admissÃ£o (se entrou no ano passado, a cobrança começa
+            // Identifica o mês de admissão (se entrou no ano passado, a cobrança começa
             // em 1)
             java.time.LocalDate admissao = j.getDataAdmissao();
             int mesAdmissao = (admissao != null && admissao.getYear() == anoAtual) ? admissao.getMonthValue() : 1;
@@ -149,20 +191,18 @@ public class ContribuicaoService {
 
             List<Contribuicao> cobrancas = contribuicaoRepository.findByAno(anoAtual);
 
-            // Cria um mapa rápido dos meses que ESTÃO PAGOS de fato
-            boolean[] mesesPagos = new boolean[13];
+            // Meses que NÃO são dívida: pagos, em D.M (RN20) ou com desconto de 100% (RN21)
+            boolean[] mesesQuitados = new boolean[13];
             for (Contribuicao c : cobrancas) {
-                if (c.getJogadorId().equals(jogadorId)) {
-                    if (c.getPago() != null && c.getPago() == 1) {
-                        mesesPagos[c.getMes()] = true;
-                    }
+                if (c.getJogadorId().equals(jogadorId) && !c.isDivida()) {
+                    mesesQuitados[c.getMes()] = true;
                 }
             }
 
             // Varredura estrita: Tem algum buraco entre a admissão e o último mês exigido?
             for (int m = mesAdmissao; m <= ultimoMesExigido; m++) {
-                if (!mesesPagos[m]) {
-                    return false; // Achou um mês não pago ou não gerado na base = DEVEDOR!
+                if (!mesesQuitados[m]) {
+                    return false; // Achou um mês devido ou não gerado na base = DEVEDOR!
                 }
             }
 
@@ -171,52 +211,122 @@ public class ContribuicaoService {
         return false;
     }
 
+    /**
+     * Matriz no formato antigo (booleans), mantida para os clientes já instalados.
+     * true = o mês não é dívida (PAGO, D.M ou desconto de 100%). Avulsos não aparecem.
+     */
     public List<Object[]> obterMatrizContribuicoes(int ano, String busca) {
         List<Object[]> matriz = new ArrayList<>();
+        Map<Integer, Map<Integer, Contribuicao>> porJogador = contribuicoesPorJogador(ano);
 
-        List<Jogador> jogadores = jogadorRepository.findAll();
-        if (jogadores == null)
-            return matriz;
-
-        List<Contribuicao> contribuicoesDoAno = contribuicaoRepository.findByAno(ano);
-
-        Map<Integer, Map<Integer, Boolean>> pagamentosMap = new HashMap<>();
-        for (Contribuicao c : contribuicoesDoAno) {
-            boolean estaPago = c.getPago() != null && c.getPago() == 1;
-            pagamentosMap.computeIfAbsent(c.getJogadorId(), k -> new HashMap<>()).put(c.getMes(), estaPago);
-        }
-
-        String buscaLimpa = (busca != null) ? busca.trim().toLowerCase() : "";
-
-        for (Jogador j : jogadores) {
-            // Inativo some da tela, mas as contribuições dele continuam no banco
-            if (!j.getAtivo()) {
-                continue;
-            }
-
-            String nomeExibir = (j.getApelido() != null && !j.getApelido().trim().isEmpty())
-                    ? j.getApelido().trim()
-                    : (j.getNome() != null ? j.getNome().trim() : "Jogador " + j.getId());
-
-            if (!buscaLimpa.isEmpty() && !nomeExibir.toLowerCase().contains(buscaLimpa)) {
-                continue;
-            }
-
+        for (Jogador j : jogadoresDaMatriz(busca)) {
             Object[] linha = new Object[14];
             linha[0] = j.getId();
-            linha[1] = nomeExibir;
+            linha[1] = nomeExibir(j);
 
-            Map<Integer, Boolean> mesesJogador = pagamentosMap.getOrDefault(j.getId(), Collections.emptyMap());
-
+            Map<Integer, Contribuicao> meses = porJogador.getOrDefault(j.getId(), Collections.emptyMap());
             for (int mes = 1; mes <= 12; mes++) {
-                linha[mes + 1] = mesesJogador.getOrDefault(mes, false);
+                Contribuicao c = meses.get(mes);
+                linha[mes + 1] = c != null && !c.isDivida();
             }
-
             matriz.add(linha);
         }
-
-        matriz.sort((a, b) -> ((String) a[1]).compareToIgnoreCase((String) b[1]));
         return matriz;
+    }
+
+    /** Matriz com a situação, o desconto e os valores de cada mês (telas novas). */
+    public List<LinhaContribuicaoDTO> obterMatrizDetalhada(int ano, String busca) {
+        List<LinhaContribuicaoDTO> matriz = new ArrayList<>();
+        Map<Integer, Map<Integer, Contribuicao>> porJogador = contribuicoesPorJogador(ano);
+
+        for (Jogador j : jogadoresDaMatriz(busca)) {
+            Map<Integer, Contribuicao> meses = porJogador.getOrDefault(j.getId(), Collections.emptyMap());
+            List<MesContribuicaoDTO> lista = new ArrayList<>(12);
+            for (int mes = 1; mes <= 12; mes++) {
+                Contribuicao c = meses.get(mes);
+                lista.add(c != null ? MesContribuicaoDTO.de(c) : null);
+            }
+            String apelido = (j.getApelido() != null && !j.getApelido().trim().isEmpty()) ? j.getApelido().trim() : null;
+            String nomeCompleto = j.getNome() != null ? j.getNome().trim() : nomeExibir(j);
+            matriz.add(new LinhaContribuicaoDTO(j.getId(), nomeExibir(j), apelido, nomeCompleto, lista));
+        }
+        return matriz;
+    }
+
+    // --- D.M (RF28, RN20) ---
+
+    /** Só em mês PENDENTE. O valor vira R$ 0,00; o desconto fica guardado. */
+    @Transactional
+    public MesContribuicaoDTO marcarDm(int jogadorId, int mes, int ano) {
+        Contribuicao c = buscarObrigatoria(jogadorId, mes, ano);
+        SituacaoContribuicao s = c.getSituacaoEfetiva();
+        if (s == SituacaoContribuicao.DM) {
+            throw new RegraNegocioException(MSG_JA_EM_DM);
+        }
+        if (s != SituacaoContribuicao.PENDENTE) {
+            throw new RegraNegocioException(MSG_DM_SO_PENDENTE);
+        }
+        c.setSituacao(SituacaoContribuicao.DM);
+        c.setValor(BigDecimal.ZERO.setScale(2));
+        c.setDataPagamento(null);
+        return MesContribuicaoDTO.de(contribuicaoRepository.save(c));
+    }
+
+    /** Volta o mês para PENDENTE; o desconto guardado volta a valer. */
+    @Transactional
+    public MesContribuicaoDTO removerDm(int jogadorId, int mes, int ano) {
+        Contribuicao c = buscarObrigatoria(jogadorId, mes, ano);
+        if (c.getSituacaoEfetiva() != SituacaoContribuicao.DM) {
+            throw new RegraNegocioException(MSG_NAO_ESTA_EM_DM);
+        }
+        voltarParaPendente(c);
+        return MesContribuicaoDTO.de(contribuicaoRepository.save(c));
+    }
+
+    // --- Desconto (RN21) ---
+
+    /**
+     * Aplica ou altera o desconto de um mês PENDENTE (0 <= desconto <= mensalidade).
+     * Desconto de 100% quita o mês automaticamente (PAGO com R$ 0,00), mantendo o desconto
+     * registrado para se distinguir do D.M. Desconto 0 equivale a remover.
+     */
+    @Transactional
+    public MesContribuicaoDTO aplicarDesconto(int jogadorId, int mes, int ano, BigDecimal desconto) {
+        if (desconto == null) {
+            throw erroDesconto("Informe o valor do desconto.");
+        }
+        if (desconto.signum() < 0) {
+            throw erroDesconto("O desconto não pode ser negativo.");
+        }
+        Contribuicao c = buscarObrigatoria(jogadorId, mes, ano);
+        if (c.getSituacaoEfetiva() != SituacaoContribuicao.PENDENTE) {
+            throw new RegraNegocioException(MSG_DESCONTO_SO_PENDENTE);
+        }
+        BigDecimal valorDesconto = desconto.setScale(2, RoundingMode.HALF_UP);
+        if (valorDesconto.compareTo(c.getMensalidade()) > 0) {
+            throw erroDesconto("O desconto não pode ser maior que a mensalidade ("
+                    + formatarMoeda(c.getMensalidade()) + ").");
+        }
+
+        c.setDesconto(valorDesconto);
+        if (c.getValorDevido().signum() == 0) {
+            quitar(c); // Desc. 100%
+        } else {
+            c.setValor(c.getMensalidade());
+        }
+        return MesContribuicaoDTO.de(contribuicaoRepository.save(c));
+    }
+
+    /** Remove o desconto de um mês PENDENTE. */
+    @Transactional
+    public MesContribuicaoDTO removerDesconto(int jogadorId, int mes, int ano) {
+        Contribuicao c = buscarObrigatoria(jogadorId, mes, ano);
+        if (c.getSituacaoEfetiva() != SituacaoContribuicao.PENDENTE) {
+            throw new RegraNegocioException(MSG_DESCONTO_SO_PENDENTE);
+        }
+        c.setDesconto(BigDecimal.ZERO.setScale(2));
+        c.setValor(c.getMensalidade());
+        return MesContribuicaoDTO.de(contribuicaoRepository.save(c));
     }
 
     public String obterTextoRecibo(int idJogador, int mes, int ano) {
@@ -229,15 +339,116 @@ public class ContribuicaoService {
                 "Setembro", "Outubro", "Novembro", "Dezembro" };
         String nomeMes = (mes >= 1 && mes <= 12) ? mesesNomes[mes] : String.valueOf(mes);
 
+        Optional<Contribuicao> cOpt = contribuicaoRepository.findByJogadorIdAndMesAndAno(idJogador, mes, ano);
+        String detalhe = "✅ *Status:* PAGO\n\n";
+        if (cOpt.isPresent()) {
+            Contribuicao c = cOpt.get();
+            if (c.getSituacaoEfetiva() == SituacaoContribuicao.DM) {
+                detalhe = "📌 *Status:* D.M (dispensa de mensalidade, sem cobrança)\n\n";
+            } else if (c.getSituacaoEfetiva() == SituacaoContribuicao.PAGO) {
+                StringBuilder sb = new StringBuilder("✅ *Status:* PAGO\n");
+                if (c.getDesconto() != null && c.getDesconto().signum() > 0) {
+                    sb.append("🏷️ *Desconto:* ").append(formatarMoeda(c.getDesconto())).append("\n");
+                }
+                if (c.getValor() != null) {
+                    sb.append("💵 *Valor pago:* ").append(formatarMoeda(c.getValor())).append("\n");
+                }
+                detalhe = sb.append("\n").toString();
+            }
+        }
+
         return "🧾 *RECIBO DE CONTRIBUIÇÃO - CANA*\n\n" +
                 "👤 *Jogador:* " + nome + "\n" +
                 "📅 *Referência:* " + nomeMes + "/" + ano + "\n" +
-                "✅ *Status:* PAGO\n\n" +
+                detalhe +
                 "Obrigado por manter sua contribuição em dia com a associação!";
     }
 
+    /**
+     * Estorno: o mês PAGO (ou em D.M) volta para PENDENTE, mantendo o desconto.
+     * A linha não é mais apagada. Mês pendente ou sem registro: nada a fazer.
+     */
+    @Transactional
     public String excluirPagamento(int idJogador, int mes, int ano) {
-        contribuicaoRepository.deletarPorJogadorMesAno(idJogador, mes, ano);
+        Optional<Contribuicao> opt = contribuicaoRepository.findByJogadorIdAndMesAndAno(idJogador, mes, ano);
+        if (opt.isPresent() && opt.get().getSituacaoEfetiva() != SituacaoContribuicao.PENDENTE) {
+            Contribuicao c = opt.get();
+            voltarParaPendente(c);
+            contribuicaoRepository.save(c);
+        }
         return "OK";
+    }
+
+    // --- Apoio ---
+
+    private void quitar(Contribuicao c) {
+        c.setSituacao(SituacaoContribuicao.PAGO);
+        c.setValor(c.getValorDevido());
+        c.setDataPagamento(LocalDate.now(FUSO_BRASIL));
+    }
+
+    private void voltarParaPendente(Contribuicao c) {
+        c.setSituacao(SituacaoContribuicao.PENDENTE);
+        c.setValor(c.getMensalidade());
+        c.setDataPagamento(null);
+    }
+
+    private Contribuicao buscarObrigatoria(int jogadorId, int mes, int ano) {
+        return contribuicaoRepository.findByJogadorIdAndMesAndAno(jogadorId, mes, ano)
+                .orElseThrow(() -> new RecursoNaoEncontradoException(MSG_SEM_REGISTRO));
+    }
+
+    /** Ativos que participam das contribuições (sem avulsos), filtrados pela busca e em ordem de nome. */
+    private List<Jogador> jogadoresDaMatriz(String busca) {
+        List<Jogador> todos = jogadorRepository.findAll();
+        if (todos == null) {
+            return List.of();
+        }
+        String buscaLimpa = (busca != null) ? busca.trim().toLowerCase() : "";
+        List<Jogador> lista = new ArrayList<>();
+        for (Jogador j : todos) {
+            // Inativo some da tela, mas as contribuições dele continuam no banco
+            if (!j.getAtivo() || !RegraJogador.participaDasContribuicoes(j)) {
+                continue;
+            }
+            // A busca encontra pelo apelido e pelo nome, seja qual for a coluna exibida na tela
+            if (!buscaLimpa.isEmpty() && !contemBusca(j.getApelido(), buscaLimpa) && !contemBusca(j.getNome(), buscaLimpa)) {
+                continue;
+            }
+            lista.add(j);
+        }
+        lista.sort((a, b) -> nomeExibir(a).compareToIgnoreCase(nomeExibir(b)));
+        return lista;
+    }
+
+    private Map<Integer, Map<Integer, Contribuicao>> contribuicoesPorJogador(int ano) {
+        Map<Integer, Map<Integer, Contribuicao>> mapa = new HashMap<>();
+        for (Contribuicao c : contribuicaoRepository.findByAno(ano)) {
+            mapa.computeIfAbsent(c.getJogadorId(), k -> new HashMap<>()).put(c.getMes(), c);
+        }
+        return mapa;
+    }
+
+    private static String nomeExibir(Jogador j) {
+        return (j.getApelido() != null && !j.getApelido().trim().isEmpty())
+                ? j.getApelido().trim()
+                : (j.getNome() != null ? j.getNome().trim() : "Jogador " + j.getId());
+    }
+
+    private static boolean contemBusca(String texto, String buscaMinuscula) {
+        return texto != null && texto.toLowerCase().contains(buscaMinuscula);
+    }
+
+    private static BigDecimal dinheiro(double valor) {
+        return BigDecimal.valueOf(valor).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static ValidacaoException erroDesconto(String mensagem) {
+        return new ValidacaoException(Map.of("desconto", mensagem));
+    }
+
+    static String formatarMoeda(BigDecimal v) {
+        NumberFormat nf = NumberFormat.getCurrencyInstance(Locale.of("pt", "BR"));
+        return nf.format(v).replace(' ', ' ');
     }
 }

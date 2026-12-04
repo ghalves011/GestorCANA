@@ -1,12 +1,30 @@
 package br.com.cana.gestorcana_api.controller;
 
+import br.com.cana.gestorcana_api.dto.LinhaContribuicaoDTO;
+import br.com.cana.gestorcana_api.dto.MesContribuicaoDTO;
+import br.com.cana.gestorcana_api.exception.RecursoNaoEncontradoException;
+import br.com.cana.gestorcana_api.exception.RegraNegocioException;
+import br.com.cana.gestorcana_api.exception.ValidacaoException;
 import br.com.cana.gestorcana_api.service.ContribuicaoService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Contribuições mensais.
+ *
+ * D.M e desconto (PUT /contribuicoes/dm, PUT /contribuicoes/desconto e os DELETE)
+ * exigem a chave X-API-KEY (ver ApiKeyFilter).
+ *
+ * Erros dos endpoints de D.M e desconto respondem com texto simples:
+ * 400 (valor inválido), 404 (mês sem cobrança) e 409 (situação não permite).
+ * Os @ExceptionHandler abaixo valem SÓ para este controller.
+ */
 @RestController
 @RequestMapping("/contribuicoes")
 public class ContribuicaoController {
@@ -18,11 +36,20 @@ public class ContribuicaoController {
         this.contribuicaoService = contribuicaoService;
     }
 
+    /** Formato antigo (booleans), mantido para os clientes já instalados. */
     @GetMapping
     public List<Object[]> obterMatrizContribuicoes(
             @RequestParam(required = false, defaultValue = "2026") int ano,
             @RequestParam(required = false, defaultValue = "") String busca) {
         return contribuicaoService.obterMatrizContribuicoes(ano, busca);
+    }
+
+    /** Matriz com situação (PENDENTE, PAGO, DM), desconto e valores de cada mês. */
+    @GetMapping("/detalhada")
+    public List<LinhaContribuicaoDTO> obterMatrizDetalhada(
+            @RequestParam(required = false, defaultValue = "2026") int ano,
+            @RequestParam(required = false, defaultValue = "") String busca) {
+        return contribuicaoService.obterMatrizDetalhada(ano, busca);
     }
 
     @PostMapping
@@ -54,6 +81,7 @@ public class ContribuicaoController {
         return ResponseEntity.ok(recibo);
     }
 
+    /** Estorno: o mês volta para PENDENTE (o desconto é mantido). */
     @DeleteMapping
     public ResponseEntity<String> excluirPagamento(
             @RequestParam int jogadorId,
@@ -66,5 +94,86 @@ public class ContribuicaoController {
     @GetMapping("/pode-jogar/{jogadorId}")
     public ResponseEntity<Boolean> podeJogar(@PathVariable int jogadorId) {
         return ResponseEntity.ok(contribuicaoService.podeJogar(jogadorId));
+    }
+
+    // --- D.M (RF28, RN20) ---
+
+    /** Corpo: { "jogadorId": 1, "mes": 3, "ano": 2026 } */
+    @PutMapping("/dm")
+    public ResponseEntity<MesContribuicaoDTO> marcarDm(@RequestBody Map<String, Object> payload) {
+        return ResponseEntity.ok(contribuicaoService.marcarDm(
+                inteiro(payload, "jogadorId"), inteiro(payload, "mes"), inteiro(payload, "ano")));
+    }
+
+    @DeleteMapping("/dm")
+    public ResponseEntity<MesContribuicaoDTO> removerDm(
+            @RequestParam int jogadorId,
+            @RequestParam int mes,
+            @RequestParam int ano) {
+        return ResponseEntity.ok(contribuicaoService.removerDm(jogadorId, mes, ano));
+    }
+
+    // --- Desconto (RN21) ---
+
+    /** Corpo: { "jogadorId": 1, "mes": 3, "ano": 2026, "desconto": 20.00 } */
+    @PutMapping("/desconto")
+    public ResponseEntity<MesContribuicaoDTO> aplicarDesconto(@RequestBody Map<String, Object> payload) {
+        return ResponseEntity.ok(contribuicaoService.aplicarDesconto(
+                inteiro(payload, "jogadorId"), inteiro(payload, "mes"), inteiro(payload, "ano"),
+                decimal(payload, "desconto")));
+    }
+
+    @DeleteMapping("/desconto")
+    public ResponseEntity<MesContribuicaoDTO> removerDesconto(
+            @RequestParam int jogadorId,
+            @RequestParam int mes,
+            @RequestParam int ano) {
+        return ResponseEntity.ok(contribuicaoService.removerDesconto(jogadorId, mes, ano));
+    }
+
+    // --- Leitura do corpo ---
+
+    private static int inteiro(Map<String, Object> payload, String campo) {
+        Object v = payload == null ? null : payload.get(campo);
+        if (!(v instanceof Number n)) {
+            throw new ValidacaoException(Map.of(campo, "Campo " + campo + " obrigatório."));
+        }
+        return n.intValue();
+    }
+
+    /** Aceita número ou texto ("20,00" / "20.00"); ausente vira null (o service responde 400). */
+    private static BigDecimal decimal(Map<String, Object> payload, String campo) {
+        Object v = payload == null ? null : payload.get(campo);
+        if (v == null) {
+            return null;
+        }
+        try {
+            return new BigDecimal(v.toString().trim().replace(",", "."));
+        } catch (NumberFormatException e) {
+            throw new ValidacaoException(Map.of(campo, "Valor do desconto inválido."));
+        }
+    }
+
+    // --- Erros (só deste controller) ---
+
+    @ExceptionHandler(ValidacaoException.class)
+    public ResponseEntity<String> tratarValidacao(ValidacaoException e) {
+        return texto(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    @ExceptionHandler(RecursoNaoEncontradoException.class)
+    public ResponseEntity<String> tratarNaoEncontrado(RecursoNaoEncontradoException e) {
+        return texto(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(RegraNegocioException.class)
+    public ResponseEntity<String> tratarRegraNegocio(RegraNegocioException e) {
+        return texto(HttpStatus.CONFLICT, e.getMessage());
+    }
+
+    private static ResponseEntity<String> texto(HttpStatus status, String mensagem) {
+        return ResponseEntity.status(status)
+                .contentType(new MediaType(MediaType.TEXT_PLAIN, java.nio.charset.StandardCharsets.UTF_8))
+                .body(mensagem);
     }
 }

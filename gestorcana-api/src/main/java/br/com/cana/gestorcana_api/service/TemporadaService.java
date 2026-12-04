@@ -8,6 +8,7 @@ import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
 import br.com.cana.gestorcana_api.repository.PartidaRepository;
 import br.com.cana.gestorcana_api.repository.TemporadaRepository;
+import br.com.cana.gestorcana_api.util.RegraJogador;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -199,8 +200,10 @@ public class TemporadaService {
                 .orElseThrow(() -> new IllegalStateException("Temporada " + anoNovo + " não encontrada após a virada."));
     }
 
+    // Goleiros e avulsos são isentos (RegraJogador): nunca contam como pendência.
     private long contribuicoesPendentes(int ano) {
-        return contribuicaoRepository.contarPendentesVencidas(ano, ultimoMesVencido(ano, LocalDate.now(relogio)));
+        return contribuicaoRepository.contarPendentesVencidas(ano, ultimoMesVencido(ano, LocalDate.now(relogio)),
+                RegraJogador.idsIsentosMensalidade(jogadorRepository.findAll()));
     }
 
     /**

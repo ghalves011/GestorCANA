@@ -23,9 +23,11 @@ import java.security.MessageDigest;
  * - qualquer DELETE;
  * - POST /temporadas e POST /temporadas/virada;
  * - PUT /temporadas/{id};
- * - POST /despesas e PUT /despesas/{id}.
+ * - POST /despesas e PUT /despesas/{id};
+ * - PUT /contribuicoes/dm e PUT /contribuicoes/desconto (D.M e desconto, RF28/RN21).
  *
- * Todas as outras rotas (GETs, partidas, jogadores, contribuições) continuam abertas.
+ * Todas as outras rotas (GETs, partidas, jogadores, pagamento e lote de contribuições)
+ * continuam abertas.
  * Se a chave não estiver configurada, as rotas protegidas respondem 401 (falha fechada),
  * mas a aplicação sobe normalmente.
  */
@@ -49,7 +51,8 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     void avisarSeSemChave() {
         if (chaveConfigurada.length == 0) {
             log.warn("gestorcana.api-key não configurada (GESTORCANA_API_KEY vazia): "
-                    + "DELETE, as alterações de temporada e o cadastro de despesas vão responder 401.");
+                    + "DELETE, as alterações de temporada, o cadastro de despesas, o D.M e o desconto "
+                    + "vão responder 401.");
         }
     }
 
@@ -79,7 +82,8 @@ public class ApiKeyFilter extends OncePerRequestFilter {
         }
         if ("PUT".equalsIgnoreCase(metodo)) {
             return caminho.startsWith("/temporadas/")
-                    || caminho.equals("/despesas") || caminho.startsWith("/despesas/");
+                    || caminho.equals("/despesas") || caminho.startsWith("/despesas/")
+                    || caminho.equals("/contribuicoes/dm") || caminho.equals("/contribuicoes/desconto");
         }
         return false;
     }

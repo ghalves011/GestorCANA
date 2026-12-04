@@ -118,6 +118,37 @@ class ApiKeyFilterTest {
     }
 
     @Test
+    @DisplayName("D.M e desconto exigem chave; pagamento, lote e matrizes continuam abertos")
+    void rotasDeDmEDescontoProtegidas() throws Exception {
+        String[][] protegidas = {
+                {"PUT", "/contribuicoes/dm"}, {"PUT", "/contribuicoes/dm/"}, {"PUT", "//contribuicoes//dm"},
+                {"DELETE", "/contribuicoes/dm"},
+                {"PUT", "/contribuicoes/desconto"}, {"PUT", "/contribuicoes/desconto/"},
+                {"DELETE", "/contribuicoes/desconto"},
+        };
+        for (String[] r : protegidas) {
+            MockFilterChain chain = new MockFilterChain();
+            assertBarrado(executar(filtro, new MockHttpServletRequest(r[0], r[1]), chain), chain);
+        }
+
+        MockHttpServletRequest comChave = new MockHttpServletRequest("PUT", "/contribuicoes/desconto");
+        comChave.addHeader(ApiKeyFilter.CABECALHO, CHAVE_TESTE);
+        MockFilterChain chainComChave = new MockFilterChain();
+        executar(filtro, comChave, chainComChave);
+        assertNotNull(chainComChave.getRequest(), "PUT /contribuicoes/desconto com a chave certa deveria passar");
+
+        String[][] abertas = {
+                {"POST", "/contribuicoes"}, {"POST", "/contribuicoes/gerar-lote"},
+                {"GET", "/contribuicoes"}, {"GET", "/contribuicoes/detalhada"},
+        };
+        for (String[] r : abertas) {
+            MockFilterChain chain = new MockFilterChain();
+            executar(filtro, new MockHttpServletRequest(r[0], r[1]), chain);
+            assertNotNull(chain.getRequest(), r[0] + " " + r[1] + " deveria passar sem chave");
+        }
+    }
+
+    @Test
     @DisplayName("Chave não configurada → 401 nas rotas protegidas (falha fechada)")
     void semChaveConfigurada() throws Exception {
         ApiKeyFilter semChave = new ApiKeyFilter("");

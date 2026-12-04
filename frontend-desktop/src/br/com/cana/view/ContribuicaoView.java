@@ -3,6 +3,7 @@ package br.com.cana.view;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.*;
@@ -11,11 +12,12 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableCellRenderer;
 
+import br.com.cana.model.MesContribuicao;
 import br.com.cana.util.ImagemUtil;
+import br.com.cana.util.MoedaUtil;
 import br.com.cana.util.WhatsAppUtil;
 import br.com.cana.util.FormatadorUtil;
 import br.com.cana.service.ApiClient;
-import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 
 public class ContribuicaoView extends JFrame {
@@ -30,12 +32,37 @@ public class ContribuicaoView extends JFrame {
     private final Font FONTE_LABEL = new Font("Segoe UI", Font.BOLD, 11);
     private final Color COR_LINHA_TABELA = new Color(225, 222, 222); // Cor da grade antiga
 
+    // Tamanho da fonte dos apelidos na matriz. Os campos de filtro, o botão e o seletor
+    // usam o MESMO tamanho (ver fonteNoTamanhoDaTabela).
+    private static final float TAMANHO_FONTE_TABELA = 13f;
+    private static final Font FONTE_TABELA = new Font("Segoe UI", Font.PLAIN, (int) TAMANHO_FONTE_TABELA);
+    private static final int ALTURA_CAMPO = 30;
+
+    // --- Identificação visual de D.M e desconto (RF28, RN21) ---
+    // Fonte lógica "Dialog": tem fallback para símbolos (o ✔ não existe na Segoe UI)
+    private static final Font FONTE_CELULA = new Font(Font.DIALOG, Font.BOLD, 11);
+    private static final Color COR_DM_TEXTO = new Color(0x5E35B1);
+    private static final Color COR_DM_FUNDO = new Color(0xEDE7F6);
+    private static final Color COR_DESC_INTEGRAL_TEXTO = new Color(0x1B5E20);
+    private static final Color COR_DESC_INTEGRAL_FUNDO = new Color(0xE8F5E9);
+    private static final Color COR_DESC_PENDENTE_TEXTO = new Color(0xB35C00);
+    private static final Color COR_DESC_PAGO_TEXTO = new Color(0x2E7D32);
+
+    private static final int LARGURA_MES = 72;
+    // Largura fixa da coluna Jogador: nome maior é cortado com "…" e nunca espreme os meses
+    private static final int LARGURA_JOGADOR = 280;
+    private static final int MARGEM_ESQ_JOGADOR = 8;
+    private static final int MARGEM_DIR_JOGADOR = 6;
+
     private JTextField txtBusca, txtAno, txtValor;
     private JButton btnGerar;
+    private JRadioButton rbApelido, rbNome;
     private JTable table;
     private DefaultTableModel model;
 
     private final List<Integer> idsJogadores = new ArrayList<>();
+    // Última resposta da API, para trocar Apelido/Nome sem nova consulta
+    private List<MesContribuicao.Linha> linhasCarregadas = new ArrayList<>();
 
     public ContribuicaoView() {
 
@@ -61,7 +88,7 @@ public class ContribuicaoView extends JFrame {
 
     private void configurarJanela() {
         setTitle("Gestor CANA - Controle Financeiro");
-        setSize(1100, 750);
+        setSize(1240, 750);
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setLocationRelativeTo(null);
         getContentPane().setBackground(COR_FUNDO);
@@ -113,26 +140,32 @@ public class ContribuicaoView extends JFrame {
         gbc.gridy = 1;
         gbc.gridx = 0;
         txtBusca = new JTextField();
-        txtBusca.setPreferredSize(new Dimension(150, 28)); // 28 é múltiplo de 4, ok!
+        fonteNoTamanhoDaTabela(txtBusca);
+        txtBusca.setPreferredSize(new Dimension(150, ALTURA_CAMPO));
+        txtBusca.setToolTipText("Busca pelo apelido e pelo nome");
         pnlFiltros.add(txtBusca, gbc);
 
         int anoAtual = java.time.Year.now().getValue();
 
         gbc.gridx = 1;
         txtAno = new JTextField(String.valueOf(anoAtual), 4);
-        txtAno.setPreferredSize(new Dimension(50, 28));
+        fonteNoTamanhoDaTabela(txtAno);
+        txtAno.setPreferredSize(new Dimension(64, ALTURA_CAMPO));
         pnlFiltros.add(txtAno, gbc);
 
         gbc.gridx = 2;
         txtValor = new JTextField("50.00", 6);
-        txtValor.setPreferredSize(new Dimension(70, 28));
+        fonteNoTamanhoDaTabela(txtValor);
+        txtValor.setPreferredSize(new Dimension(84, ALTURA_CAMPO));
+        txtValor.setToolTipText("Mensalidade usada ao gerar o lote (e ao pagar um mês que ainda não tem cobrança).");
         pnlFiltros.add(txtValor, gbc);
 
         // Botões alinhados à direita
         JPanel pnlAcoes = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         pnlAcoes.setOpaque(false);
         btnGerar = new JButton("⚙️ Gerar Lote");
-        btnGerar.setPreferredSize(new Dimension(130, 28));
+        fonteNoTamanhoDaTabela(btnGerar);
+        btnGerar.setPreferredSize(new Dimension(150, ALTURA_CAMPO));
         pnlAcoes.add(btnGerar);
 
         gbc.gridy = 1;
@@ -142,14 +175,95 @@ public class ContribuicaoView extends JFrame {
 
         pnlCentro.add(pnlFiltros, BorderLayout.NORTH);
 
-        // --- TABELA ---
+        // --- TABELA (com o seletor Apelido/Nome logo acima) ---
         configurarTabela();
         JScrollPane scroll = new JScrollPane(table);
         scroll.setBorder(BorderFactory.createLineBorder(COR_BORDA));
         scroll.getViewport().setBackground(Color.WHITE);
-        pnlCentro.add(scroll, BorderLayout.CENTER);
+
+        JPanel pnlTabela = new JPanel(new BorderLayout(0, 8));
+        pnlTabela.setOpaque(false);
+        pnlTabela.add(criarSeletorExibicao(), BorderLayout.NORTH);
+        pnlTabela.add(scroll, BorderLayout.CENTER);
+        pnlCentro.add(pnlTabela, BorderLayout.CENTER);
+
+        JLabel lblDica = new JLabel("Clique no mês para pagar, ver o recibo ou estornar. "
+                + "Botão direito: D.M e desconto.");
+        lblDica.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        lblDica.setForeground(new Color(110, 110, 110));
+        pnlCentro.add(lblDica, BorderLayout.SOUTH);
 
         add(pnlCentro, BorderLayout.CENTER);
+    }
+
+    /** "Exibir: (•) Apelido ( ) Nome". Padrão: Apelido. A escolha não é guardada entre aberturas. */
+    private JPanel criarSeletorExibicao() {
+        JPanel pnl = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        pnl.setOpaque(false);
+
+        JLabel lbl = new JLabel("Exibir:");
+        fonteNoTamanhoDaTabela(lbl);
+        pnl.add(lbl);
+
+        rbApelido = new JRadioButton("Apelido", true);
+        rbNome = new JRadioButton("Nome");
+        ButtonGroup grupo = new ButtonGroup();
+        for (JRadioButton rb : new JRadioButton[] { rbApelido, rbNome }) {
+            fonteNoTamanhoDaTabela(rb);
+            rb.setOpaque(false);
+            rb.setFocusPainted(false);
+            rb.addActionListener(e -> preencherTabela());
+            grupo.add(rb);
+            pnl.add(rb);
+        }
+        return pnl;
+    }
+
+    private boolean exibindoNome() {
+        return rbNome != null && rbNome.isSelected();
+    }
+
+    /** Texto da coluna Jogador conforme o seletor. */
+    private String textoExibido(MesContribuicao.Linha l) {
+        return exibindoNome() ? l.nomeOuApelido() : l.apelidoOuNome();
+    }
+
+    /** O outro valor, mostrado no tooltip (exibindo o apelido, mostra o nome, e vice-versa). */
+    private String textoAlternativo(MesContribuicao.Linha l) {
+        boolean semApelido = l.apelido == null || l.apelido.isBlank();
+        if (exibindoNome()) {
+            return semApelido ? "(sem apelido cadastrado)" : l.apelidoOuNome();
+        }
+        return l.nomeOuApelido() + (semApelido ? " (sem apelido cadastrado)" : "");
+    }
+
+    /**
+     * Mesmo tamanho da fonte dos apelidos na matriz, mantendo a família da fonte do componente
+     * (a do botão tem o símbolo ⚙️, que a Segoe UI não tem).
+     */
+    private static void fonteNoTamanhoDaTabela(JComponent c) {
+        c.setFont(c.getFont().deriveFont(TAMANHO_FONTE_TABELA));
+    }
+
+    /**
+     * Corta o texto com "…" no fim para caber na largura (em pixels).
+     * Devolve o próprio texto se ele já couber.
+     */
+    static String cortarComReticencias(String texto, FontMetrics fm, int largura) {
+        if (texto == null || fm.stringWidth(texto) <= largura) {
+            return texto;
+        }
+        String reticencias = "…";
+        int disponivel = largura - fm.stringWidth(reticencias);
+        int fim = texto.length();
+        while (fim > 0 && fm.stringWidth(texto.substring(0, fim)) > disponivel) {
+            fim--;
+        }
+        return texto.substring(0, fim).stripTrailing() + reticencias;
+    }
+
+    private static String escaparHtml(String s) {
+        return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private JLabel criarLabel(String texto) {
@@ -163,12 +277,14 @@ public class ContribuicaoView extends JFrame {
         String[] cols = { "Nome do Jogador", "Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out",
                 "Nov", "Dez" };
 
+        // Coluna 0 guarda a Linha (apelido e nome); cada célula de mês guarda o
+        // MesContribuicao vindo da API (null = cobrança não gerada)
         model = new DefaultTableModel(cols, 0) {
             private static final long serialVersionUID = 1L;
 
             @Override
             public Class<?> getColumnClass(int c) {
-                return c == 0 ? String.class : Boolean.class;
+                return c == 0 ? MesContribuicao.Linha.class : MesContribuicao.class;
             }
 
             @Override
@@ -190,12 +306,20 @@ public class ContribuicaoView extends JFrame {
 
         table.setRowHeight(36); // 36 é múltiplo de 4, perfeito!
         table.setSelectionBackground(new Color(230, 240, 255));
-        table.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        table.getColumnModel().getColumn(0).setPreferredWidth(280);
+        table.setFont(FONTE_TABELA);
+
+        // Larguras fixas: sem redimensionar automaticamente, um nome longo nunca espreme
+        // os meses (se a janela ficar estreita, aparece a barra de rolagem horizontal).
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        table.getTableHeader().setResizingAllowed(false);
+        table.getTableHeader().setReorderingAllowed(false);
+        table.getColumnModel().getColumn(0).setMinWidth(LARGURA_JOGADOR);
+        table.getColumnModel().getColumn(0).setMaxWidth(LARGURA_JOGADOR);
+        table.getColumnModel().getColumn(0).setPreferredWidth(LARGURA_JOGADOR);
         for (int i = 1; i < table.getColumnCount(); i++) {
-            table.getColumnModel().getColumn(i).setMinWidth(64);
-            table.getColumnModel().getColumn(i).setMaxWidth(64);
-            table.getColumnModel().getColumn(i).setPreferredWidth(64);
+            table.getColumnModel().getColumn(i).setMinWidth(LARGURA_MES);
+            table.getColumnModel().getColumn(i).setMaxWidth(LARGURA_MES);
+            table.getColumnModel().getColumn(i).setPreferredWidth(LARGURA_MES);
         }
 
         // Centralizar cabeçalhos dos meses
@@ -214,14 +338,30 @@ public class ContribuicaoView extends JFrame {
             });
         }
 
-        // Renderer do Nome do Jogador
+        // Renderer do Jogador: apelido ou nome (seletor), cortado com "…" se não couber.
+        // Tooltip: o outro valor e, se cortado, o texto completo.
         table.getColumnModel().getColumn(0).setCellRenderer(new DefaultTableCellRenderer() {
             private static final long serialVersionUID = 1L;
+            private String textoCompleto = "";
+
+            // O corte final é refeito na pintura, com as métricas do Graphics que vai desenhar
+            // (tela, HiDPI ou impressão), para o "…" nunca ser trocado por um corte seco.
+            @Override
+            protected void paintComponent(Graphics g) {
+                Insets in = getInsets();
+                setText(cortarComReticencias(textoCompleto, g.getFontMetrics(getFont()),
+                        getWidth() - in.left - in.right));
+                super.paintComponent(g);
+            }
 
             @Override
             public Component getTableCellRendererComponent(JTable t, Object v, boolean isS, boolean hasF, int r,
                     int c) {
-                JLabel l = (JLabel) super.getTableCellRendererComponent(t, v, isS, hasF, r, c);
+                MesContribuicao.Linha linha = (v instanceof MesContribuicao.Linha l) ? l : null;
+                String completo = linha != null ? textoExibido(linha) : "";
+                textoCompleto = completo;
+                JLabel l = (JLabel) super.getTableCellRendererComponent(t, completo, isS, hasF, r, c);
+                l.setFont(FONTE_TABELA);
                 l.setForeground(new Color(0, 102, 204));
                 l.setBackground(isS ? t.getSelectionBackground() : Color.WHITE);
 
@@ -229,49 +369,126 @@ public class ContribuicaoView extends JFrame {
                 // pixel fixo
                 l.setBorder(BorderFactory.createCompoundBorder(
                         BorderFactory.createMatteBorder(0, 0, 1, 0, COR_LINHA_TABELA),
-                        BorderFactory.createEmptyBorder(0, 8, 0, 0))); // Margem interna ajustada para 8
+                        BorderFactory.createEmptyBorder(0, MARGEM_ESQ_JOGADOR, 0, MARGEM_DIR_JOGADOR)));
+
+                int largura = t.getColumnModel().getColumn(c).getWidth() - MARGEM_ESQ_JOGADOR - MARGEM_DIR_JOGADOR;
+                String cortado = cortarComReticencias(completo, l.getFontMetrics(FONTE_TABELA), largura);
+                l.setText(cortado);
+
+                if (linha == null) {
+                    l.setToolTipText(null);
+                } else {
+                    String rotuloExibido = exibindoNome() ? "Nome" : "Apelido";
+                    String rotuloOutro = exibindoNome() ? "Apelido" : "Nome";
+                    StringBuilder dica = new StringBuilder("<html>");
+                    if (!cortado.equals(completo)) {
+                        dica.append(rotuloExibido).append(": ").append(escaparHtml(completo)).append("<br>");
+                    }
+                    dica.append(rotuloOutro).append(": ").append(escaparHtml(textoAlternativo(linha))).append("</html>");
+                    l.setToolTipText(dica.toString());
+                }
                 return l;
             }
         });
 
-        // Renderer de Checkboxes centralizados e livres de bugs visuais
-        table.setDefaultRenderer(Boolean.class, new TableCellRenderer() {
-            private final JCheckBox check = new JCheckBox();
+        table.setDefaultRenderer(MesContribuicao.class, new MesRenderer());
+    }
 
-            @Override
-            public Component getTableCellRendererComponent(JTable t, Object v, boolean isS, boolean hasF, int r,
-                    int c) {
-                check.setSelected(v != null && (Boolean) v);
-                check.setHorizontalAlignment(SwingConstants.CENTER);
+    /**
+     * Célula do mês:
+     * - pendente / pago sem desconto: o checkbox de sempre;
+     * - D.M: "D.M" em roxo;
+     * - desconto de 100%: "Desc. 100%" em verde;
+     * - desconto parcial: o valor devido (laranja se pendente, verde com ✔ se pago).
+     * O tooltip explica a situação e o desconto.
+     */
+    private class MesRenderer implements TableCellRenderer {
+        private final JCheckBox check = new JCheckBox();
+        private final JLabel rotulo = new JLabel();
 
-                // Aplicando as travas visuais anti-bug do Windows
-                check.setFocusPainted(false);
-                check.setOpaque(true);
-                check.setMargin(new Insets(0, 0, 0, 0));
+        MesRenderer() {
+            check.setHorizontalAlignment(SwingConstants.CENTER);
+            // Aplicando as travas visuais anti-bug do Windows
+            check.setFocusPainted(false);
+            check.setOpaque(true);
+            check.setMargin(new Insets(0, 0, 0, 0));
+            // 🛠️ CORREÇÃO: Em vez de tirar a borda, usamos ela para desenhar a linha cinza
+            // inferior da tabela
+            check.setBorderPainted(true);
+            check.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, COR_LINHA_TABELA));
 
-                // 🛠️ CORREÇÃO: Em vez de tirar a borda, usamos ela para desenhar a linha cinza
-                // inferior da tabela
-                check.setBorderPainted(true);
-                check.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, COR_LINHA_TABELA));
+            rotulo.setHorizontalAlignment(SwingConstants.CENTER);
+            rotulo.setOpaque(true);
+            rotulo.setFont(FONTE_CELULA);
+            rotulo.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, COR_LINHA_TABELA));
+        }
 
-                if (isS) {
-                    check.setBackground(t.getSelectionBackground());
-                } else {
-                    check.setBackground(Color.WHITE);
-                }
-                return check;
+        @Override
+        public Component getTableCellRendererComponent(JTable t, Object v, boolean isS, boolean hasF, int r, int c) {
+            MesContribuicao m = (v instanceof MesContribuicao mc) ? mc : null;
+            Color fundoPadrao = isS ? t.getSelectionBackground() : Color.WHITE;
+
+            if (m != null && m.isDm()) {
+                return rotulo("D.M", COR_DM_TEXTO, isS ? fundoPadrao : COR_DM_FUNDO,
+                        "D.M: dispensa de mensalidade (sem cobrança)"
+                                + (m.temDesconto() ? ". Desconto guardado: " + MoedaUtil.formatar(m.getDesconto()) : ""));
             }
-        });
+            if (m != null && m.isDescontoIntegral()) {
+                return rotulo("Desc. 100%", COR_DESC_INTEGRAL_TEXTO, isS ? fundoPadrao : COR_DESC_INTEGRAL_FUNDO,
+                        "Desconto de " + MoedaUtil.formatar(m.getDesconto()) + " (100%): sem cobrança"
+                                + (m.isPago() ? ". Quitado." : ". Pendente com R$ 0,00 a pagar."));
+            }
+            if (m != null && m.temDesconto()) {
+                String desc = "Desconto de " + MoedaUtil.formatar(m.getDesconto());
+                if (m.isPago()) {
+                    return rotulo("✔ " + MoedaUtil.formatar(m.getValor()), COR_DESC_PAGO_TEXTO, fundoPadrao,
+                            "Pago " + MoedaUtil.formatar(m.getValor()) + ". " + desc);
+                }
+                return rotulo(MoedaUtil.formatar(m.getValorDevido()), COR_DESC_PENDENTE_TEXTO, fundoPadrao,
+                        desc + ". A pagar: " + MoedaUtil.formatar(m.getValorDevido()));
+            }
+
+            check.setSelected(m != null && m.isPago());
+            check.setBackground(fundoPadrao);
+            check.setToolTipText(m == null ? "Cobrança não gerada para este mês" : null);
+            return check;
+        }
+
+        private JLabel rotulo(String texto, Color cor, Color fundo, String dica) {
+            rotulo.setText(texto);
+            rotulo.setForeground(cor);
+            rotulo.setBackground(fundo);
+            rotulo.setToolTipText(dica);
+            return rotulo;
+        }
     }
 
     private void configurarEventos() {
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
+                if (!SwingUtilities.isLeftMouseButton(e)) {
+                    return;
+                }
                 int row = table.rowAtPoint(e.getPoint());
                 int col = table.columnAtPoint(e.getPoint());
                 if (row >= 0 && col > 0) {
                     efetuarBaixa(row, col);
+                }
+            }
+
+            // O gatilho do menu é no pressed (Linux/macOS) ou no released (Windows)
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (e.isPopupTrigger()) {
+                    abrirMenuMes(e);
+                }
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (e.isPopupTrigger()) {
+                    abrirMenuMes(e);
                 }
             }
         });
@@ -297,40 +514,23 @@ public class ContribuicaoView extends JFrame {
     }
 
     private void carregarDadosContribuicao() {
-        model.setRowCount(0);
-        idsJogadores.clear();
+        linhasCarregadas = new ArrayList<>();
+        preencherTabela();
 
         try {
             int ano = Integer.parseInt(txtAno.getText().trim());
             String busca = txtBusca.getText().trim();
 
-            // 1. Faz a chamada HTTP e recebe a resposta em formato JSON (String)
+            // Matriz detalhada: situação (PENDENTE/PAGO/DM), desconto e valores de cada mês.
+            // Os avulsos já vêm de fora (RN23).
             String buscaEncoded = java.net.URLEncoder.encode(busca, java.nio.charset.StandardCharsets.UTF_8);
-            String json = ApiClient.get("/contribuicoes?ano=" + ano + "&busca=" + buscaEncoded);
+            String json = ApiClient.getOuFalha("/contribuicoes/detalhada?ano=" + ano + "&busca=" + buscaEncoded);
 
-            // 2. Converte a String JSON para List<Object[]> usando o Gson
-            Gson gson = new Gson();
-            java.lang.reflect.Type type = new TypeToken<List<Object[]>>() {
+            java.lang.reflect.Type type = new TypeToken<List<MesContribuicao.Linha>>() {
             }.getType();
-            List<Object[]> dados = gson.fromJson(json, type);
-
-            // 3. Sua lógica de montar a matriz na tabela continua 100% IDÊNTICA!
-            if (dados != null) {
-                for (Object[] linha : dados) {
-                    // Como o JSON converte números para Double/Long, garantimos a conversão para
-                    // int
-                    int idJogador = (linha[0] != null) ? ((Number) linha[0]).intValue() : 0;
-                    String nome = (String) linha[1];
-
-                    idsJogadores.add(idJogador);
-
-                    Object[] linhaTabela = new Object[13];
-                    linhaTabela[0] = nome;
-                    System.arraycopy(linha, 2, linhaTabela, 1, 12);
-
-                    model.addRow(linhaTabela);
-                }
-            }
+            List<MesContribuicao.Linha> dados = ApiClient.GSON.fromJson(json, type);
+            linhasCarregadas = dados != null ? dados : new ArrayList<>();
+            preencherTabela();
         } catch (NumberFormatException ex) {
             JOptionPane.showMessageDialog(this, "Por favor, digite um ano válido.", "Erro de Formato",
                     JOptionPane.ERROR_MESSAGE);
@@ -340,20 +540,60 @@ public class ContribuicaoView extends JFrame {
         }
     }
 
+    /** Monta a matriz a partir da última resposta, em ordem alfabética do texto exibido (apelido ou nome). */
+    private void preencherTabela() {
+        model.setRowCount(0);
+        idsJogadores.clear();
+
+        List<MesContribuicao.Linha> ordenadas = new ArrayList<>(linhasCarregadas);
+        ordenadas.sort((a, b) -> textoExibido(a).compareToIgnoreCase(textoExibido(b)));
+
+        for (MesContribuicao.Linha linha : ordenadas) {
+            idsJogadores.add(linha.jogadorId != null ? linha.jogadorId : 0);
+
+            Object[] linhaTabela = new Object[13];
+            linhaTabela[0] = linha;
+            for (int i = 0; i < 12; i++) {
+                linhaTabela[i + 1] = (linha.meses != null && i < linha.meses.size()) ? linha.meses.get(i) : null;
+            }
+            model.addRow(linhaTabela);
+        }
+    }
+
+    /** Nome do jogador da linha, como está exibido (para as mensagens). */
+    private String nomeNaLinha(int row) {
+        Object v = model.getValueAt(row, 0);
+        return (v instanceof MesContribuicao.Linha l) ? textoExibido(l) : String.valueOf(v);
+    }
+
+    private MesContribuicao mesNaCelula(int row, int col) {
+        Object v = model.getValueAt(row, col);
+        return (v instanceof MesContribuicao m) ? m : null;
+    }
+
     private void efetuarBaixa(int row, int col) {
         if (row >= idsJogadores.size())
             return;
 
         int idJogadorReal = idsJogadores.get(row);
-        String nome = (String) model.getValueAt(row, 0);
+        String nome = nomeNaLinha(row);
 
         try {
             int ano = Integer.parseInt(txtAno.getText().trim());
             double valor = Double.parseDouble(txtValor.getText().replace(",", "."));
             String ref = FormatadorUtil.formatarReferencia(col, ano);
 
-            Object valorCelula = model.getValueAt(row, col);
-            boolean jaPago = (valorCelula != null && (Boolean) valorCelula);
+            MesContribuicao mes = mesNaCelula(row, col);
+
+            if (mes != null && mes.isDm()) {
+                EstiloDespesa.mensagem(this,
+                        "O mês de " + ref + " está em D.M para " + nome + " (sem cobrança).\n"
+                                + "Para cobrar este mês, use o botão direito → Remover D.M.",
+                        "Mês em D.M", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+
+            boolean jaPago = mes != null && mes.isPago();
 
             if (jaPago) {
                 String[] opcoes = { "📄 Gerar Recibo", "❌ Estornar Pagamento", "↩️ Voltar" };
@@ -364,54 +604,41 @@ public class ContribuicaoView extends JFrame {
                         null, opcoes, opcoes[0]);
 
                 if (escolha == 0) {
-                    try {
-                        String textoRecibo = ApiClient.get(
-                                "/contribuicoes/recibo?jogadorId=" + idJogadorReal + "&mes=" + col + "&ano=" + ano);
-
-                        if (textoRecibo != null && textoRecibo.startsWith("\"") && textoRecibo.endsWith("\"")) {
-                            textoRecibo = textoRecibo.substring(1, textoRecibo.length() - 1);
-                        }
-
-                        JTextArea txtRecibo = new JTextArea(textoRecibo);
-                        txtRecibo.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-                        txtRecibo.setEditable(false);
-                        txtRecibo.setBackground(UIManager.getColor("Panel.background"));
-                        txtRecibo.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-
-                        JOptionPane.showMessageDialog(this, new JScrollPane(txtRecibo), "📄 Recibo para WhatsApp",
-                                JOptionPane.INFORMATION_MESSAGE);
-
-                        WhatsAppUtil.enviarMensagem(textoRecibo);
-
-                    } catch (Exception ex) {
-                        JOptionPane.showMessageDialog(this, "Erro ao obter recibo da API: " + ex.getMessage(),
-                                "Erro de Conexão", JOptionPane.ERROR_MESSAGE);
-                    }
+                    mostrarRecibo(idJogadorReal, col, ano, "📄 Recibo para WhatsApp");
                 } else if (escolha == 1) {
+                    String avisoDesconto = mes.temDesconto()
+                            ? "\nO desconto de " + MoedaUtil.formatar(mes.getDesconto()) + " será mantido."
+                            : "";
                     int confirmEstorno = JOptionPane.showConfirmDialog(this,
-                            "Atenção! Deseja realmente ESTORNAR o pagamento de " + ref + " para " + nome + "?",
+                            "Atenção! Deseja realmente ESTORNAR o pagamento de " + ref + " para " + nome + "?"
+                                    + avisoDesconto,
                             "Confirmar Estorno", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
 
                     if (confirmEstorno == JOptionPane.YES_OPTION) {
                         try {
-                            // Chamada direta do void
+                            // O estorno volta o mês para PENDENTE (a cobrança não é apagada)
                             ApiClient.delete(
                                     "/contribuicoes?jogadorId=" + idJogadorReal + "&mes=" + col + "&ano=" + ano);
 
-                            model.setValueAt(false, row, col);
-                            JOptionPane.showMessageDialog(this, "Pagamento excluído com sucesso!", "Sucesso",
+                            carregarDadosContribuicao();
+                            JOptionPane.showMessageDialog(this, "Pagamento estornado com sucesso!", "Sucesso",
                                     JOptionPane.INFORMATION_MESSAGE);
 
                         } catch (Exception ex) {
-                            JOptionPane.showMessageDialog(this, "Erro ao excluir pagamento na API: " + ex.getMessage(),
+                            JOptionPane.showMessageDialog(this, "Erro ao estornar pagamento na API: " + ex.getMessage(),
                                     "Erro",
                                     JOptionPane.ERROR_MESSAGE);
                         }
                     }
                 }
             } else {
+                // Com a cobrança gerada, a API grava o valor devido (mensalidade - desconto)
+                String valorTexto = mes != null
+                        ? MoedaUtil.formatar(mes.getValorDevido())
+                                + (mes.temDesconto() ? " (desconto de " + MoedaUtil.formatar(mes.getDesconto()) + ")" : "")
+                        : MoedaUtil.formatar(BigDecimal.valueOf(valor));
                 int confirm = JOptionPane.showConfirmDialog(this,
-                        "Deseja confirmar o pagamento de " + ref + " para " + nome + "?",
+                        "Deseja confirmar o pagamento de " + ref + " para " + nome + "?\nValor: " + valorTexto,
                         "Confirmação de Pagamento", JOptionPane.YES_NO_OPTION);
 
                 if (confirm == JOptionPane.YES_OPTION) {
@@ -422,33 +649,17 @@ public class ContribuicaoView extends JFrame {
                         payloadMap.put("ano", ano);
                         payloadMap.put("valor", valor);
                         String payload = ApiClient.GSON.toJson(payloadMap);
-                        String resultado = ApiClient.post("/contribuicoes", payload);
+                        String resultado = ApiClient.postOuFalha("/contribuicoes", payload);
 
                         if (resultado != null && (resultado.contains("OK") || resultado.trim().isEmpty())) {
-                            model.setValueAt(true, row, col);
+                            carregarDadosContribuicao();
 
                             int querRecibo = JOptionPane.showConfirmDialog(this,
                                     "Pagamento registrado com sucesso!\nDeseja abrir o WhatsApp Web para enviar o recibo?",
                                     "Emitir Recibo", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
 
                             if (querRecibo == JOptionPane.YES_OPTION) {
-                                String textoRecibo = ApiClient.get("/contribuicoes/recibo?jogadorId=" + idJogadorReal
-                                        + "&mes=" + col + "&ano=" + ano);
-
-                                if (textoRecibo != null && textoRecibo.startsWith("\"") && textoRecibo.endsWith("\"")) {
-                                    textoRecibo = textoRecibo.substring(1, textoRecibo.length() - 1);
-                                }
-
-                                JTextArea txtRecibo = new JTextArea(textoRecibo);
-                                txtRecibo.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-                                txtRecibo.setEditable(false);
-                                txtRecibo.setBackground(UIManager.getColor("Panel.background"));
-                                txtRecibo.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-
-                                JOptionPane.showMessageDialog(this, new JScrollPane(txtRecibo), "📄 Recibo Gerado",
-                                        JOptionPane.INFORMATION_MESSAGE);
-
-                                WhatsAppUtil.enviarMensagem(textoRecibo);
+                                mostrarRecibo(idJogadorReal, col, ano, "📄 Recibo Gerado");
                             }
                         } else {
                             JOptionPane.showMessageDialog(this, "Erro ao registrar: " + resultado, "Erro",
@@ -464,6 +675,235 @@ public class ContribuicaoView extends JFrame {
         } catch (NumberFormatException ex) {
             JOptionPane.showMessageDialog(this, "Verifique os valores de Ano e Valor digitados.", "Erro de Dados",
                     JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void mostrarRecibo(int idJogador, int mes, int ano, String titulo) {
+        try {
+            String textoRecibo = ApiClient.get(
+                    "/contribuicoes/recibo?jogadorId=" + idJogador + "&mes=" + mes + "&ano=" + ano);
+
+            if (textoRecibo != null && textoRecibo.startsWith("\"") && textoRecibo.endsWith("\"")) {
+                textoRecibo = textoRecibo.substring(1, textoRecibo.length() - 1);
+            }
+
+            JTextArea txtRecibo = new JTextArea(textoRecibo);
+            txtRecibo.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+            txtRecibo.setEditable(false);
+            txtRecibo.setBackground(UIManager.getColor("Panel.background"));
+            txtRecibo.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+
+            JOptionPane.showMessageDialog(this, new JScrollPane(txtRecibo), titulo,
+                    JOptionPane.INFORMATION_MESSAGE);
+
+            WhatsAppUtil.enviarMensagem(textoRecibo);
+
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Erro ao obter recibo da API: " + ex.getMessage(),
+                    "Erro de Conexão", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    // --- MENU DO BOTÃO DIREITO: D.M E DESCONTO (RF28, RN20, RN21) ---
+
+    private void abrirMenuMes(MouseEvent e) {
+        int row = table.rowAtPoint(e.getPoint());
+        int col = table.columnAtPoint(e.getPoint());
+        if (row < 0 || col < 1 || row >= idsJogadores.size()) {
+            return;
+        }
+        table.setRowSelectionInterval(row, row);
+
+        MesContribuicao mes = mesNaCelula(row, col);
+        boolean pendente = mes != null && mes.isPendente();
+        boolean emDm = mes != null && mes.isDm();
+        boolean temDesconto = mes != null && mes.temDesconto();
+
+        JPopupMenu menu = new JPopupMenu();
+        if (mes == null) {
+            menu.add(itemInformativo("Mês sem cobrança: gere o lote do ano"));
+            menu.addSeparator();
+        } else if (mes.isPago()) {
+            menu.add(itemInformativo("Mês pago: estorne o pagamento para alterar"));
+            menu.addSeparator();
+        }
+
+        menu.add(item("Marcar como D.M", pendente, () -> marcarDm(row, col)));
+        menu.add(item("Remover D.M", emDm, () -> removerDm(row, col)));
+        menu.addSeparator();
+        menu.add(item("Aplicar desconto", pendente && !temDesconto, () -> editarDesconto(row, col, false)));
+        menu.add(item("Alterar desconto", pendente && temDesconto, () -> editarDesconto(row, col, true)));
+        menu.add(item("Remover desconto", pendente && temDesconto, () -> removerDesconto(row, col)));
+
+        menu.show(table, e.getX(), e.getY());
+    }
+
+    private JMenuItem item(String texto, boolean habilitado, Runnable acao) {
+        JMenuItem item = new JMenuItem(texto);
+        item.setFont(EstiloDespesa.FONTE);
+        item.setEnabled(habilitado);
+        item.addActionListener(ev -> acao.run());
+        return item;
+    }
+
+    private JMenuItem itemInformativo(String texto) {
+        JMenuItem item = new JMenuItem(texto);
+        item.setFont(new Font("SansSerif", Font.ITALIC, 12));
+        item.setEnabled(false);
+        return item;
+    }
+
+    private String parametrosMes(int row, int col) {
+        return "jogadorId=" + idsJogadores.get(row) + "&mes=" + col + "&ano=" + txtAno.getText().trim();
+    }
+
+    private String corpoMes(int row, int col, BigDecimal desconto) {
+        java.util.Map<String, Object> corpo = new java.util.HashMap<>();
+        corpo.put("jogadorId", idsJogadores.get(row));
+        corpo.put("mes", col);
+        corpo.put("ano", Integer.parseInt(txtAno.getText().trim()));
+        if (desconto != null) {
+            corpo.put("desconto", desconto);
+        }
+        return ApiClient.GSON.toJson(corpo);
+    }
+
+    private String descricaoMes(int row, int col) {
+        return FormatadorUtil.formatarReferencia(col, Integer.parseInt(txtAno.getText().trim()))
+                + " de " + nomeNaLinha(row);
+    }
+
+    private void marcarDm(int row, int col) {
+        MesContribuicao mes = mesNaCelula(row, col);
+        String aviso = mes != null && mes.temDesconto()
+                ? "\nO desconto de " + MoedaUtil.formatar(mes.getDesconto()) + " fica guardado e volta a valer ao remover o D.M."
+                : "";
+        int ok = EstiloDespesa.confirmar(this,
+                "Marcar " + descricaoMes(row, col) + " como D.M?\n"
+                        + "O mês fica sem cobrança (R$ 0,00) e não conta como dívida." + aviso,
+                "Marcar como D.M", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (ok != JOptionPane.YES_OPTION) {
+            return;
+        }
+        executarAcao(() -> ApiClient.putOuFalha("/contribuicoes/dm", corpoMes(row, col, null)),
+                "Mês marcado como D.M.");
+    }
+
+    private void removerDm(int row, int col) {
+        int ok = EstiloDespesa.confirmar(this,
+                "Remover o D.M de " + descricaoMes(row, col) + "?\nO mês volta a ficar PENDENTE.",
+                "Remover D.M", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (ok != JOptionPane.YES_OPTION) {
+            return;
+        }
+        executarAcao(() -> ApiClient.delete("/contribuicoes/dm?" + parametrosMes(row, col)),
+                "D.M removido. O mês voltou a ficar pendente.");
+    }
+
+    private void removerDesconto(int row, int col) {
+        MesContribuicao mes = mesNaCelula(row, col);
+        int ok = EstiloDespesa.confirmar(this,
+                "Remover o desconto de " + MoedaUtil.formatar(mes.getDesconto()) + " de " + descricaoMes(row, col) + "?",
+                "Remover desconto", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (ok != JOptionPane.YES_OPTION) {
+            return;
+        }
+        executarAcao(() -> ApiClient.delete("/contribuicoes/desconto?" + parametrosMes(row, col)),
+                "Desconto removido.");
+    }
+
+    /** Pede o valor do desconto (fonte 12), valida 0 <= desconto <= mensalidade e envia. */
+    private void editarDesconto(int row, int col, boolean alterar) {
+        MesContribuicao mes = mesNaCelula(row, col);
+        if (mes == null) {
+            return;
+        }
+        BigDecimal mensalidade = mes.getMensalidade();
+        String titulo = alterar ? "Alterar desconto" : "Aplicar desconto";
+
+        JTextField campo = new JTextField(alterar ? MoedaUtil.formatarSemSimbolo(mes.getDesconto()) : "", 10);
+        JPanel painel = new JPanel(new GridLayout(0, 1, 0, 4));
+        painel.add(new JLabel(descricaoMes(row, col)));
+        painel.add(new JLabel("Mensalidade: " + MoedaUtil.formatar(mensalidade)));
+        painel.add(new JLabel("Valor do desconto (R$):"));
+        painel.add(campo);
+        EstiloDespesa.aplicar(painel);
+
+        while (true) {
+            JOptionPane opcoes = new JOptionPane(painel, JOptionPane.QUESTION_MESSAGE, JOptionPane.OK_CANCEL_OPTION);
+            EstiloDespesa.aplicar(opcoes);
+            JDialog dialogo = opcoes.createDialog(this, titulo);
+            dialogo.addWindowFocusListener(new java.awt.event.WindowAdapter() {
+                @Override
+                public void windowGainedFocus(java.awt.event.WindowEvent e) {
+                    campo.requestFocusInWindow();
+                    campo.selectAll();
+                }
+            });
+            dialogo.pack();
+            dialogo.setVisible(true);
+            dialogo.dispose();
+            Object escolha = opcoes.getValue();
+            if (!(escolha instanceof Integer i) || i != JOptionPane.OK_OPTION) {
+                return;
+            }
+
+            String erro = null;
+            BigDecimal desconto = null;
+            String texto = campo.getText().trim();
+            if (texto.startsWith("-")) {
+                erro = "O desconto não pode ser negativo.";
+            } else {
+                try {
+                    desconto = MoedaUtil.ler(texto);
+                    if (desconto == null) {
+                        erro = "Informe o valor do desconto.";
+                    } else if (desconto.compareTo(mensalidade) > 0) {
+                        erro = "O desconto não pode ser maior que a mensalidade (" + MoedaUtil.formatar(mensalidade) + ").";
+                    }
+                } catch (IllegalArgumentException ex) {
+                    erro = ex.getMessage();
+                }
+            }
+            if (erro != null) {
+                EstiloDespesa.mensagem(this, erro, titulo, JOptionPane.WARNING_MESSAGE);
+                continue;
+            }
+
+            if (desconto.compareTo(mensalidade) == 0) {
+                int ok = EstiloDespesa.confirmar(this,
+                        "Desconto de 100% (" + MoedaUtil.formatar(desconto) + ").\n"
+                                + "O mês fica quitado automaticamente (R$ 0,00) e aparece como \"Desc. 100%\".\n"
+                                + "Confirmar?",
+                        titulo, JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+                if (ok != JOptionPane.YES_OPTION) {
+                    return;
+                }
+            }
+
+            final BigDecimal valorFinal = desconto;
+            executarAcao(() -> ApiClient.putOuFalha("/contribuicoes/desconto", corpoMes(row, col, valorFinal)),
+                    desconto.signum() == 0 ? "Desconto removido."
+                            : "Desconto de " + MoedaUtil.formatar(desconto) + " aplicado. A pagar: "
+                                    + MoedaUtil.formatar(mensalidade.subtract(desconto)) + ".");
+            return;
+        }
+    }
+
+    @FunctionalInterface
+    private interface ChamadaApi {
+        void executar() throws Exception;
+    }
+
+    /** Chama a API, recarrega a matriz e mostra o resultado (ou a mensagem de recusa da API: 400, 404, 409, 401). */
+    private void executarAcao(ChamadaApi chamada, String mensagemSucesso) {
+        try {
+            chamada.executar();
+            carregarDadosContribuicao();
+            EstiloDespesa.mensagem(this, mensagemSucesso, "Contribuições", JOptionPane.INFORMATION_MESSAGE);
+        } catch (Exception ex) {
+            carregarDadosContribuicao();
+            EstiloDespesa.mensagem(this, ex.getMessage(), "Não foi possível concluir", JOptionPane.WARNING_MESSAGE);
         }
     }
 

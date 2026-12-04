@@ -27,6 +27,8 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.*;
 
@@ -155,7 +157,7 @@ class TemporadaServiceTest {
                 .thenReturn(Optional.of(temporada(2026, StatusTemporada.VIGENTE)));
         when(partidaRepository.countByTemporadaId(2026)).thenReturn(40L);
         when(jogadorRepository.listarNomesSuspensosAtivos()).thenReturn(List.of("Zé", "Bia"));
-        when(contribuicaoRepository.contarPendentesVencidas(2026, 11)).thenReturn(7L);
+        when(contribuicaoRepository.contarPendentesVencidas(eq(2026), eq(11), anyCollection())).thenReturn(7L);
         when(contribuicaoRepository.existsByAno(2027)).thenReturn(false);
 
         ResumoViradaDTO r = service.gerarResumoVirada();
@@ -206,7 +208,31 @@ class TemporadaServiceTest {
 
         service.gerarResumoVirada();
 
-        verify(contribuicaoRepository).contarPendentesVencidas(2026, 10);
+        verify(contribuicaoRepository).contarPendentesVencidas(eq(2026), eq(10), anyCollection());
+    }
+
+    @Test
+    @DisplayName("Pendências: goleiros e avulsos (RegraJogador) vão como isentos para a contagem")
+    void pendenciasExcluemGoleirosEAvulsos() {
+        when(repository.findByStatus(StatusTemporada.VIGENTE))
+                .thenReturn(Optional.of(temporada(2026, StatusTemporada.VIGENTE)));
+        when(jogadorRepository.findAll()).thenReturn(List.of(
+                jogador(1, "Fulano", "Meia"),
+                jogador(2, "Beltrano", "Goleiro"),
+                jogador(3, "AVULSO 1", "Zagueiro"),
+                jogador(4, "Visitante Avúlso", "Atacante")));
+
+        service.gerarResumoVirada();
+
+        verify(contribuicaoRepository).contarPendentesVencidas(eq(2026), eq(11), eq(List.of(2, 3, 4)));
+    }
+
+    private static br.com.cana.gestorcana_api.entity.Jogador jogador(int id, String nome, String posicao) {
+        br.com.cana.gestorcana_api.entity.Jogador j = new br.com.cana.gestorcana_api.entity.Jogador();
+        j.setId(id);
+        j.setNome(nome);
+        j.setPosicao(posicao);
+        return j;
     }
 
     @Test

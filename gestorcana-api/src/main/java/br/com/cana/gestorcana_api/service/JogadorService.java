@@ -2,6 +2,7 @@ package br.com.cana.gestorcana_api.service;
 
 import br.com.cana.gestorcana_api.entity.Endereco;
 import br.com.cana.gestorcana_api.entity.Jogador;
+import br.com.cana.gestorcana_api.entity.SituacaoContribuicao;
 import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.EnderecoRepository;
 import br.com.cana.gestorcana_api.repository.EventoRepository;
@@ -276,11 +277,11 @@ public class JogadorService {
         Jogador jogador = opt.get();
         boolean temHistorico = jogadorPartidaRepository.existsByJogadorId(id)
                 || eventoRepository.existsByJogadorId(id)
-                || contribuicaoRepository.existsByJogadorIdAndPago(id, 1);
+                || contribuicaoRepository.existsByJogadorIdAndSituacaoNot(id, SituacaoContribuicao.PENDENTE);
 
         try {
             if (temHistorico) {
-                // Partidas, eventos e mensalidades pagas precisam continuar no histórico
+                // Partidas, eventos e mensalidades pagas (ou em D.M) precisam continuar no histórico
                 // (e o banco tem FK para jogador): só some das listagens.
                 jogador.setAtivo(false);
                 jogadorRepository.save(jogador);
