@@ -19,8 +19,9 @@ import java.time.ZoneId;
  * Caixa da associação (RF20, RF21, RF31).
  *
  * - No topo, o saldo em caixa acumulado desde o início (vermelho se negativo, verde se positivo).
- * - No meio, o resumo do ano escolhido em regime de caixa: entradas pelo mês do pagamento,
- *   saídas pelo mês da despesa, saldo do mês e saldo acumulado, mais a linha de total do ano.
+ * - No meio, o resumo do ano escolhido: entradas pelo mês de referência da mensalidade (não pela
+ *   data do pagamento), saídas pela data da despesa, saldo do mês e saldo acumulado, mais a
+ *   linha de total do ano.
  * - Embaixo, o botão "Prestação de contas" (DialogPrestacaoContasView).
  *
  * Todas as contas são feitas na API (somas no banco); a tela só mostra.
@@ -133,7 +134,8 @@ public class TelaCaixaView extends JFrame {
         painel.add(new JScrollPane(tabela), BorderLayout.CENTER);
 
         // Em duas linhas: numa só, encostava na borda e podia ser cortada em telas com escala maior
-        JLabel legenda = new JLabel("<html>Entradas pelo mês do pagamento; saídas pelo mês da despesa.<br>"
+        JLabel legenda = new JLabel("<html>As entradas contam no mês de referência da mensalidade; "
+                + "as saídas, pela data da despesa.<br>"
                 + "Saldo acumulado: desde o início, até o fim de cada mês.</html>");
         legenda.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
         painel.add(legenda, BorderLayout.SOUTH);

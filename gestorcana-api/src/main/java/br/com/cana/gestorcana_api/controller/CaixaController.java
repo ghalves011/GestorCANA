@@ -36,7 +36,7 @@ public class CaixaController {
         return service.saldo();
     }
 
-    /** Resumo mês a mês do ano, em regime de caixa (RF21). */
+    /** Resumo mês a mês do ano (RF21): entradas pelo mês de referência, saídas pela data da despesa. */
     @GetMapping("/resumo")
     public ResumoCaixaDTO resumo(@RequestParam int ano) {
         return service.resumo(ano);

@@ -66,9 +66,14 @@ class CaixaIntegracaoTest {
     }
 
     private void contribuicao(Jogador j, int mes, SituacaoContribuicao situacao, String desconto, LocalDate dataPagamento) {
+        contribuicao(j, ANO, mes, situacao, desconto, dataPagamento);
+    }
+
+    private void contribuicao(Jogador j, int ano, int mes, SituacaoContribuicao situacao, String desconto,
+                              LocalDate dataPagamento) {
         Contribuicao c = new Contribuicao();
         c.setJogadorId(j.getId());
-        c.setAno(ANO);
+        c.setAno(ano);
         c.setMes(mes);
         c.setMensalidade(new BigDecimal("50.00"));
         c.setDesconto(new BigDecimal(desconto));
@@ -94,17 +99,23 @@ class CaixaIntegracaoTest {
     }
 
     /**
-     * Cenário (mensalidade de R$ 50,00):
-     *  - Ana: novembro PAGO em 05/12 (regime de caixa: entra em DEZEMBRO); março PAGO sem data (fallback: MARÇO);
-     *  - Bia: novembro PAGO com desconto de R$ 20,00 (R$ 30,00) em 08/11;
+     * Cenário (mensalidade de R$ 50,00). As entradas contam no MÊS DE REFERÊNCIA da contribuição,
+     * qualquer que seja a data do pagamento:
+     *  - Ana: novembro PAGO em 05/12 (entra em NOVEMBRO); dezembro PAGO adiantado em 02/11
+     *    (entra em DEZEMBRO); março PAGO sem data (entra em MARÇO);
+     *  - Bia: janeiro PAGO em 15/06 (entra em JANEIRO, não em junho); novembro PAGO com desconto
+     *    de R$ 20,00 (R$ 30,00) em 08/11;
      *  - Caio: novembro com desconto de 100% (PAGO com R$ 0,00) em 03/11;
      *  - Duda: novembro PENDENTE (não entra no saldo);
      *  - Eva: novembro em D.M (R$ 0,00);
      *  - Goleiro: novembro PAGO em 02/11 (o dinheiro entra no caixa, mas ele não conta na prestação);
      *  - Avulso e inativo: novembro PENDENTE (fora das contagens);
-     *  - Despesas: 10/02 Rede 1 x 100,00; 05/11 Spray atleta 2 x 30,00; 20/11 Bolsas 1 x 400,00.
+     *  - Hugo: dezembro do ANO ANTERIOR pago em 10/01 deste ano (entra no ano anterior, no saldo anterior);
+     *  - Despesas (pela data da despesa): 10/02 Rede 1 x 100,00; 05/11 Spray atleta 2 x 30,00;
+     *    20/11 Bolsas 1 x 400,00.
      *
-     * Entradas = 50 + 50 + 30 + 0 + 0 + 50 = 180,00. Saídas = 100 + 60 + 400 = 560,00. Diferença = -380,00.
+     * Entradas deste ano = 50 (jan) + 50 (mar) + 130 (nov: 50 + 30 + 0 + 0 + 50) + 50 (dez) = 280,00.
+     * Saídas = 100 + 60 + 400 = 560,00. Diferença do ano = -280,00. Com a do Hugo, o saldo geral muda -230,00.
      */
     private void montarCenario() {
         Jogador ana = jogador("Ana Teste Caixa", "Meia", true);
@@ -115,9 +126,12 @@ class CaixaIntegracaoTest {
         Jogador goleiro = jogador("Gil Teste Caixa", "Goleiro", true);
         Jogador avulso = jogador("Avulso Teste Caixa", "Meia", true);
         Jogador inativo = jogador("Ivo Teste Caixa", "Meia", false);
+        Jogador hugo = jogador("Hugo Teste Caixa", "Meia", true);
 
         contribuicao(ana, 11, SituacaoContribuicao.PAGO, "0", LocalDate.of(ANO, 12, 5));
+        contribuicao(ana, 12, SituacaoContribuicao.PAGO, "0", LocalDate.of(ANO, 11, 2));
         contribuicao(ana, 3, SituacaoContribuicao.PAGO, "0", null);
+        contribuicao(bia, 1, SituacaoContribuicao.PAGO, "0", LocalDate.of(ANO, 6, 15));
         contribuicao(bia, 11, SituacaoContribuicao.PAGO, "20.00", LocalDate.of(ANO, 11, 8));
         contribuicao(caio, 11, SituacaoContribuicao.PAGO, "50.00", LocalDate.of(ANO, 11, 3));
         contribuicao(duda, 11, SituacaoContribuicao.PENDENTE, "0", null);
@@ -125,6 +139,7 @@ class CaixaIntegracaoTest {
         contribuicao(goleiro, 11, SituacaoContribuicao.PAGO, "0", LocalDate.of(ANO, 11, 2));
         contribuicao(avulso, 11, SituacaoContribuicao.PENDENTE, "0", null);
         contribuicao(inativo, 11, SituacaoContribuicao.PENDENTE, "0", null);
+        contribuicao(hugo, ANO - 1, 12, SituacaoContribuicao.PAGO, "0", LocalDate.of(ANO, 1, 10));
 
         despesa("Bolsas", 1, "400.00", LocalDate.of(ANO, 11, 20));
         despesa("Spray atleta", 2, "30.00", LocalDate.of(ANO, 11, 5));
@@ -140,46 +155,57 @@ class CaixaIntegracaoTest {
         montarCenario();
         var depois = service.saldo();
 
-        assertEquals(new BigDecimal("180.00"), depois.totalEntradas().subtract(antes.totalEntradas()));
+        assertEquals(new BigDecimal("330.00"), depois.totalEntradas().subtract(antes.totalEntradas()));
         assertEquals(new BigDecimal("560.00"), depois.totalSaidas().subtract(antes.totalSaidas()));
-        assertEquals(new BigDecimal("-380.00"), depois.saldo().subtract(antes.saldo()));
+        assertEquals(new BigDecimal("-230.00"), depois.saldo().subtract(antes.saldo()));
         assertEquals(depois.saldo().signum() < 0, depois.negativo());
     }
 
     // --- Resumo ---
 
     @Test
-    @DisplayName("Resumo: regime de caixa (pago em dezembro conta em dezembro), fallback sem data e acumulado")
-    void resumoRegimeDeCaixa() {
+    @DisplayName("Resumo: entradas no mês de referência (atrasada, adiantada e sem data), saídas pela data da despesa")
+    void resumoPorMesDeReferencia() {
+        BigDecimal anteriorSemCenario = service.resumo(ANO).saldoAnterior();
         montarCenario();
         ResumoCaixaDTO r = service.resumo(ANO);
         BigDecimal anterior = r.saldoAnterior();
 
+        // Dezembro do ano anterior pago em janeiro deste ano: fica no ano anterior
+        assertEquals(new BigDecimal("50.00"), anterior.subtract(anteriorSemCenario));
+
+        // Janeiro pago em junho: entra em janeiro; junho fica sem entrada
+        MesCaixaDTO jan = r.meses().get(0);
+        assertEquals(new BigDecimal("50.00"), jan.entradas());
+        assertEquals(anterior.add(new BigDecimal("50.00")), jan.saldoAcumulado());
+        assertEquals(new BigDecimal("0.00"), r.meses().get(5).entradas());
+
         MesCaixaDTO fev = r.meses().get(1);
         assertEquals(new BigDecimal("0.00"), fev.entradas());
         assertEquals(new BigDecimal("100.00"), fev.saidas());
-        assertEquals(anterior.add(new BigDecimal("-100.00")), fev.saldoAcumulado());
+        assertEquals(anterior.add(new BigDecimal("-50.00")), fev.saldoAcumulado());
 
-        // PAGO sem data de pagamento: entra no mês de referência (março)
+        // PAGO sem data de pagamento: também pelo mês de referência (março)
         MesCaixaDTO mar = r.meses().get(2);
         assertEquals(new BigDecimal("50.00"), mar.entradas());
-        assertEquals(anterior.add(new BigDecimal("-50.00")), mar.saldoAcumulado());
+        assertEquals(anterior, mar.saldoAcumulado());
 
-        // Novembro: Bia 30 + Caio 0 + goleiro 50 + D.M 0. A mensalidade de novembro da Ana NÃO entra aqui.
+        // Novembro: Ana 50 (paga em 05/12) + Bia 30 + Caio 0 + goleiro 50 + D.M 0.
+        // O dezembro da Ana, pago adiantado em 02/11, NÃO entra aqui.
         MesCaixaDTO nov = r.meses().get(10);
-        assertEquals(new BigDecimal("80.00"), nov.entradas());
+        assertEquals(new BigDecimal("130.00"), nov.entradas());
         assertEquals(new BigDecimal("460.00"), nov.saidas());
-        assertEquals(new BigDecimal("-380.00"), nov.saldoMes());
-        assertEquals(anterior.add(new BigDecimal("-430.00")), nov.saldoAcumulado());
+        assertEquals(new BigDecimal("-330.00"), nov.saldoMes());
+        assertEquals(anterior.add(new BigDecimal("-330.00")), nov.saldoAcumulado());
 
-        // Dezembro: a mensalidade de novembro da Ana, paga em 05/12
+        // Dezembro: a mensalidade de dezembro da Ana, paga adiantada em novembro
         MesCaixaDTO dez = r.meses().get(11);
         assertEquals(new BigDecimal("50.00"), dez.entradas());
-        assertEquals(anterior.add(new BigDecimal("-380.00")), dez.saldoAcumulado());
+        assertEquals(anterior.add(new BigDecimal("-280.00")), dez.saldoAcumulado());
 
-        assertEquals(new BigDecimal("180.00"), r.totalEntradas());
+        assertEquals(new BigDecimal("280.00"), r.totalEntradas());
         assertEquals(new BigDecimal("560.00"), r.totalSaidas());
-        assertEquals(new BigDecimal("-380.00"), r.saldoAno());
+        assertEquals(new BigDecimal("-280.00"), r.saldoAno());
         assertEquals(dez.saldoAcumulado(), r.saldoFinal());
 
         // O acumulado até o último ano aceito bate com o saldo geral calculado por outra consulta

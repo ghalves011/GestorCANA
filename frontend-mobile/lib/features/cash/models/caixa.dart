@@ -32,7 +32,8 @@ class SaldoCaixa {
   bool get negativo => saldoCentavos < 0;
 }
 
-/// Uma linha do resumo anual (regime de caixa). saldoAcumulado = desde o início até o fim do mês.
+/// Uma linha do resumo anual: entradas pelo mês de referência da mensalidade, saídas pela
+/// data da despesa. saldoAcumulado = desde o início até o fim do mês.
 class MesCaixa {
   const MesCaixa({
     required this.mes,

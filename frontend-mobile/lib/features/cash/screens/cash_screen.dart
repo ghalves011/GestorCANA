@@ -11,7 +11,8 @@ import 'accountability_screen.dart';
 
 /// Mesma tela do TelaCaixaView do desktop (RF20, RF21):
 /// - no topo, o saldo em caixa acumulado desde o início (vermelho se negativo);
-/// - o seletor de ano e o resumo mês a mês em cartões (regime de caixa);
+/// - o seletor de ano e o resumo mês a mês em cartões (entradas pelo mês de referência
+///   da mensalidade, saídas pela data da despesa);
 /// - embaixo, o botão "Prestação de contas" (RF31).
 class CashScreen extends ConsumerStatefulWidget {
   const CashScreen({super.key, this.agora});
@@ -123,7 +124,7 @@ class _CashScreenState extends ConsumerState<CashScreen> {
         _CartaoTotal(resumo: r),
         const SizedBox(height: 8),
         Text(
-          'Entradas pelo mês do pagamento; saídas pelo mês da despesa. '
+          'As entradas contam no mês de referência da mensalidade; as saídas, pela data da despesa. '
           'Saldo acumulado: desde o início, até o fim de cada mês.',
           style: Theme.of(context).textTheme.bodySmall,
           textAlign: TextAlign.center,

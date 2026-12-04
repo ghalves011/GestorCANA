@@ -131,6 +131,8 @@ void main() {
       await tester.scrollUntilVisible(find.byKey(const Key('caixa-total')), 200);
       expect(find.text('Total 2026'), findsOneWidget);
       expect(find.text('Saldo em 31/12/2026: R\$ 12.430,00'), findsOneWidget);
+      expect(find.textContaining('As entradas contam no mês de referência da mensalidade'), findsOneWidget);
+      expect(find.textContaining('regime de caixa'), findsNothing);
     });
 
     testWidgets('Trocar o ano busca o resumo daquele ano', (WidgetTester tester) async {

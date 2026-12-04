@@ -5,8 +5,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Resumo anual do caixa como a API devolve (GET /caixa/resumo?ano=, RF21), em regime de caixa:
- * a entrada conta no mês do pagamento e a saída no mês da despesa.
+ * Resumo anual do caixa como a API devolve (GET /caixa/resumo?ano=, RF21): a entrada conta no
+ * mês de referência da mensalidade (não na data do pagamento) e a saída na data da despesa.
  */
 public class ResumoCaixa {
 

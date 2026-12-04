@@ -58,8 +58,9 @@ public interface ContribuicaoRepository extends JpaRepository<Contribuicao, Inte
     //
     // Entrada = valor de toda contribuição PAGO ou DM (o DM vale R$ 0,00, então soma 0).
     // PENDENTE nunca entra: o "valor" dele é a mensalidade em aberto, não dinheiro recebido.
-    // Regime de caixa: a entrada conta no mês da data do pagamento; o PAGO sem data
-    // (registro antigo) conta no mês/ano de referência da própria contribuição.
+    // No resumo, a entrada conta no MÊS DE REFERÊNCIA da contribuição (colunas mes/ano),
+    // não na data do pagamento: a mensalidade de janeiro registrada em junho é entrada de
+    // janeiro, e a paga adiantada conta no mês a que se refere.
     // Os isentos não são excluídos das somas: o dinheiro que eles pagaram entrou no caixa.
 
     /** Soma de todas as entradas, desde o início (todas as temporadas). */
@@ -67,21 +68,17 @@ public interface ContribuicaoRepository extends JpaRepository<Contribuicao, Inte
             + "WHERE c.situacao <> 'PENDENTE'", nativeQuery = true)
     BigDecimal somarEntradas();
 
-    /**
-     * Entradas de meses de caixa anteriores a janeiro de "ano" (o saldo com que o ano começa).
-     */
-    @Query(value = "SELECT COALESCE(SUM(c.valor), 0) FROM public.contribuicao c "
-            + "WHERE c.situacao <> 'PENDENTE' "
-            + "AND COALESCE(CAST(EXTRACT(YEAR FROM c.datapagamento) AS integer), c.ano) < :ano", nativeQuery = true)
+    /** Entradas dos anos de referência anteriores a "ano" (o saldo com que o ano começa). */
+    @Query("SELECT COALESCE(SUM(c.valor), 0) FROM Contribuicao c "
+            + "WHERE c.situacao <> br.com.cana.gestorcana_api.entity.SituacaoContribuicao.PENDENTE "
+            + "AND c.ano < :ano")
     BigDecimal somarEntradasAntesDoAno(@Param("ano") int ano);
 
-    /** Entradas de cada mês de caixa do ano: linhas [mes, soma]. Meses sem entrada não aparecem. */
-    @Query(value = "SELECT CAST(COALESCE(EXTRACT(MONTH FROM c.datapagamento), c.mes) AS integer) AS mes, "
-            + "SUM(c.valor) AS total "
-            + "FROM public.contribuicao c "
-            + "WHERE c.situacao <> 'PENDENTE' "
-            + "AND COALESCE(CAST(EXTRACT(YEAR FROM c.datapagamento) AS integer), c.ano) = :ano "
-            + "GROUP BY 1", nativeQuery = true)
+    /** Entradas de cada mês de referência do ano: linhas [mes, soma]. Meses sem entrada não aparecem. */
+    @Query("SELECT c.mes, SUM(c.valor) FROM Contribuicao c "
+            + "WHERE c.situacao <> br.com.cana.gestorcana_api.entity.SituacaoContribuicao.PENDENTE "
+            + "AND c.ano = :ano "
+            + "GROUP BY c.mes")
     List<Object[]> somarEntradasPorMes(@Param("ano") int ano);
 
     /**

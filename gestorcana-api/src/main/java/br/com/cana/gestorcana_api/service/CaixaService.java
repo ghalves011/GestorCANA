@@ -35,8 +35,8 @@ import java.util.Map;
  * Caixa da associação: saldo (RF20, RN10), resumo anual (RF21) e prestação de contas (RF31, RN22, RN23).
  *
  * Todas as somas são feitas no banco (RNF02) e o dinheiro é sempre BigDecimal (RNF11).
- * Entradas em regime de caixa: contam no mês da data do pagamento (ver ContribuicaoRepository).
- * Saídas: contam no mês da data da despesa.
+ * Entradas: contam no mês de referência da mensalidade (mes/ano da contribuição), não na
+ * data do pagamento (ver ContribuicaoRepository). Saídas: contam no mês da data da despesa.
  */
 @Service
 @Transactional(readOnly = true)
