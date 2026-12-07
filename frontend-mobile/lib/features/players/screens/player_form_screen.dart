@@ -10,6 +10,7 @@ import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/loading_view.dart';
 import '../../contributions/providers/contribuicao_providers.dart';
 import '../models/jogador.dart';
+import '../models/jogador_regras.dart';
 import '../providers/jogador_providers.dart';
 import '../widgets/player_form_controllers.dart';
 import '../widgets/player_personal_tab.dart';
@@ -192,6 +193,8 @@ class _PlayerFormScreenState extends ConsumerState<PlayerFormScreen> with Single
     if (DateFormatUtils.ler(_controllers.dataNascimento.text) == null) {
       erros.add('Data de nascimento é obrigatória (dd/mm/aaaa).');
     }
+    final String? erroAdmissao = JogadorRegras.validarAdmissao(_controllers.dataAdmissao.text);
+    if (erroAdmissao != null) erros.add(erroAdmissao);
     final int nivel = int.tryParse(_controllers.nivel.text.trim()) ?? -1;
     if (nivel < 1 || nivel > 100) erros.add('Nível técnico deve estar entre 1 e 100.');
     if (_controllers.logradouro.text.trim().isEmpty) erros.add('Logradouro é obrigatório.');

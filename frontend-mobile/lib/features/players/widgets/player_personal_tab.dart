@@ -54,7 +54,7 @@ class PlayerPersonalTab extends StatelessWidget {
                 controller: controllers.dataAdmissao,
                 enabled: enabled,
                 keyboardType: TextInputType.datetime,
-                decoration: const InputDecoration(labelText: 'Admissão (dd/mm/aaaa)'),
+                decoration: const InputDecoration(labelText: 'Admissão (dd/mm/aaaa) *'),
               ),
             ),
           ],

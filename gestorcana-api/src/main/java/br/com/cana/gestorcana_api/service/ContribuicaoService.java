@@ -30,7 +30,16 @@ public class ContribuicaoService {
     // Brasil à noite, cobrando o mês seguinte antes da hora.
     private static final ZoneId FUSO_BRASIL = ZoneId.of("America/Sao_Paulo");
 
+    /**
+     * Mensalidade do lote quando ninguém informa outra: é o valor que o desktop e o mobile
+     * mandam no gerar-lote e o padrão do controller. O lote automático do cadastro (RF30)
+     * só usa este quando o ano ainda não tem nenhum lote (ver mensalidadeDoAno).
+     */
+    public static final BigDecimal MENSALIDADE_PADRAO = new BigDecimal("50.00");
+
     static final String MSG_SEM_REGISTRO = "Não existe cobrança para este mês. Gere o lote do ano primeiro.";
+    static final String MSG_SEM_LOTE =
+            "Lote não gerado para este jogador. Gere o lote antes de registrar o pagamento.";
     static final String MSG_DESCONTO_SO_PENDENTE = "Desconto só pode ser aplicado em mês pendente.";
     static final String MSG_DM_SO_PENDENTE =
             "D.M só pode ser marcado em mês pendente. Estorne o pagamento antes.";
@@ -71,8 +80,9 @@ public class ContribuicaoService {
     }
 
     /**
-     * Gera os 12 meses pendentes do ano para os jogadores ativos.
-     * Avulsos (RN23) não recebem lote. Meses que já existem não são tocados.
+     * Gera os meses pendentes do ano para os jogadores ativos, a partir do mês de admissão
+     * de cada um (admissão em ano anterior = janeiro a dezembro; em ano futuro = nenhum mês).
+     * Isentos (goleiros e avulsos, RegraJogador) não recebem lote. Meses que já existem não são tocados.
      */
     public String gerarLoteAnual(int ano, double valor) {
         if (valor <= 0) {
@@ -98,18 +108,10 @@ public class ContribuicaoService {
         BigDecimal mensalidade = dinheiro(valor);
         List<Contribuicao> loteNovos = new java.util.ArrayList<>();
         for (Jogador jogador : jogadores) {
-            for (int mes = 1; mes <= 12; mes++) {
+            for (int mes = mesInicialDoLote(ano, jogador.getDataAdmissao()); mes <= 12; mes++) {
                 // Se a chave não existir, adiciona na lista de lote
                 if (!chavesExistentes.contains(jogador.getId() + "-" + mes)) {
-                    Contribuicao c = new Contribuicao();
-                    c.setJogadorId(jogador.getId());
-                    c.setAno(ano);
-                    c.setMes(mes);
-                    c.setMensalidade(mensalidade);
-                    c.setDesconto(BigDecimal.ZERO);
-                    c.setValor(mensalidade);
-                    c.setSituacao(SituacaoContribuicao.PENDENTE);
-                    loteNovos.add(c);
+                    loteNovos.add(mesPendente(jogador.getId(), mes, ano, mensalidade));
                 }
             }
         }
@@ -124,30 +126,84 @@ public class ContribuicaoService {
     }
 
     /**
-     * Registra o pagamento do mês.
-     * Com o mês já gerado, grava o valor devido (mensalidade - desconto) calculado aqui:
-     * o "valor" enviado pelo cliente é ignorado. Ele só vale quando o mês ainda não existe.
-     * Mês em D.M não recebe pagamento (409).
+     * Lote de um jogador só (RF30): meses PENDENTE de mesInicial até dezembro do ano,
+     * com a mensalidade do lote que o ano já tem (mensalidadeDoAno).
+     * Mesmas regras do lote anual: isentos (RegraJogador) não recebem e meses que já
+     * existem não são tocados (o índice único ano/mes/jogador_id segura o resto).
+     * Entra na transação de quem chama: se falhar, o cadastro do jogador também volta.
+     *
+     * @return os meses criados, em ordem (vazio se nada precisou ser gerado)
      */
     @Transactional
-    public String registrarPagamento(int jogadorId, int mes, int ano, double valor) {
-        Optional<Contribuicao> opt = contribuicaoRepository.findByJogadorIdAndMesAndAno(jogadorId, mes, ano);
-        Contribuicao c;
-        if (opt.isPresent()) {
-            c = opt.get();
-            if (c.getSituacaoEfetiva() == SituacaoContribuicao.DM) {
-                throw new RegraNegocioException(MSG_PAGAMENTO_EM_DM);
+    public List<Integer> gerarLoteDoJogador(Jogador jogador, int ano, int mesInicial) {
+        if (jogador == null || jogador.getId() == null || !RegraJogador.participaDasContribuicoes(jogador)) {
+            return List.of();
+        }
+        Set<Integer> mesesExistentes = new HashSet<>();
+        for (Contribuicao c : contribuicaoRepository.findByJogadorIdAndAno(jogador.getId(), ano)) {
+            mesesExistentes.add(c.getMes());
+        }
+
+        List<Integer> criados = new ArrayList<>();
+        List<Contribuicao> novos = new ArrayList<>();
+        BigDecimal mensalidade = null;
+        for (int mes = Math.max(1, mesInicial); mes <= 12; mes++) {
+            if (!mesesExistentes.contains(mes)) {
+                if (mensalidade == null) {
+                    mensalidade = mensalidadeDoAno(ano);
+                }
+                novos.add(mesPendente(jogador.getId(), mes, ano, mensalidade));
+                criados.add(mes);
             }
-        } else {
-            if (valor <= 0) {
-                return "Valor inválido.";
-            }
-            c = new Contribuicao();
-            c.setJogadorId(jogadorId);
-            c.setMes(mes);
-            c.setAno(ano);
-            c.setMensalidade(dinheiro(valor));
-            c.setDesconto(BigDecimal.ZERO);
+        }
+        if (!novos.isEmpty()) {
+            contribuicaoRepository.saveAll(novos);
+            // Grava já: uma violação do índice único aparece aqui, dentro da transação
+            contribuicaoRepository.flush();
+        }
+        return criados;
+    }
+
+    /**
+     * Mensalidade do lote do ano: a mais usada nas contribuições já gravadas daquele ano
+     * (o lote gerado com o valor escolhido na tela). Sem nenhum lote no ano: MENSALIDADE_PADRAO.
+     */
+    public BigDecimal mensalidadeDoAno(int ano) {
+        List<BigDecimal> porUso = contribuicaoRepository.listarMensalidadesDoAnoPorUso(ano);
+        return (porUso == null || porUso.isEmpty())
+                ? MENSALIDADE_PADRAO
+                : porUso.get(0).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Primeiro mês do lote do ano para quem entrou na data informada (RF30):
+     * data em ano anterior = janeiro; no próprio ano = o mês dela; em ano futuro = 13,
+     * ou seja, nada a gerar. A admissão é obrigatória no cadastro; sem data (cadastros
+     * antigos) vale janeiro, como no podeJogar.
+     */
+    public static int mesInicialDoLote(int ano, LocalDate data) {
+        if (data == null || data.getYear() < ano) {
+            return 1;
+        }
+        if (data.getYear() > ano) {
+            return 13;
+        }
+        return data.getMonthValue();
+    }
+
+    /**
+     * Registra o pagamento do mês (RF29).
+     * Só paga mês que já existe: sem a contribuição do jogador/mês/ano responde 409
+     * pedindo o lote, sem gravar nada (antes criava a linha, ou dizia OK sem gravar).
+     * Grava o valor devido (mensalidade - desconto) calculado aqui; o "valor" que os
+     * clientes ainda mandam é ignorado. Mês em D.M não recebe pagamento (409).
+     */
+    @Transactional
+    public String registrarPagamento(int jogadorId, int mes, int ano) {
+        Contribuicao c = contribuicaoRepository.findByJogadorIdAndMesAndAno(jogadorId, mes, ano)
+                .orElseThrow(() -> new RegraNegocioException(MSG_SEM_LOTE));
+        if (c.getSituacaoEfetiva() == SituacaoContribuicao.DM) {
+            throw new RegraNegocioException(MSG_PAGAMENTO_EM_DM);
         }
 
         quitar(c);
@@ -380,6 +436,18 @@ public class ContribuicaoService {
     }
 
     // --- Apoio ---
+
+    private static Contribuicao mesPendente(int jogadorId, int mes, int ano, BigDecimal mensalidade) {
+        Contribuicao c = new Contribuicao();
+        c.setJogadorId(jogadorId);
+        c.setAno(ano);
+        c.setMes(mes);
+        c.setMensalidade(mensalidade);
+        c.setDesconto(BigDecimal.ZERO);
+        c.setValor(mensalidade);
+        c.setSituacao(SituacaoContribuicao.PENDENTE);
+        return c;
+    }
 
     private void quitar(Contribuicao c) {
         c.setSituacao(SituacaoContribuicao.PAGO);

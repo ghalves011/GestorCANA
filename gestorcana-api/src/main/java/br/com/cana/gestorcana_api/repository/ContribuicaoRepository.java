@@ -22,6 +22,16 @@ public interface ContribuicaoRepository extends JpaRepository<Contribuicao, Inte
 
     List<Contribuicao> findByAno(Integer ano);
 
+    List<Contribuicao> findByJogadorIdAndAno(Integer jogadorId, Integer ano);
+
+    /**
+     * Mensalidades usadas nas contribuições do ano, da mais usada para a menos usada
+     * (empate: a gravada por último vem primeiro). Vazia se o ano não tem lote.
+     */
+    @Query("SELECT c.mensalidade FROM Contribuicao c WHERE c.ano = :ano AND c.mensalidade > 0 "
+            + "GROUP BY c.mensalidade ORDER BY COUNT(c) DESC, MAX(c.id) DESC")
+    List<BigDecimal> listarMensalidadesDoAnoPorUso(@Param("ano") Integer ano);
+
     /** Tem algum mês já resolvido (PAGO ou D.M)? Usado para decidir entre exclusão física e lógica do jogador. */
     boolean existsByJogadorIdAndSituacaoNot(Integer jogadorId, SituacaoContribuicao situacao);
 

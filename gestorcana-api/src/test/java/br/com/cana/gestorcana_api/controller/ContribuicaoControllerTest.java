@@ -175,4 +175,39 @@ class ContribuicaoControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.jogadorId == " + dm + ")].meses[0].situacao").value("DM"));
     }
+
+    @Test
+    @DisplayName("9. RF29: pagamento sem lote responde 409 com a mensagem e não grava nada")
+    void pagamentoSemLote() throws Exception {
+        Jogador j = new Jogador();
+        j.setNome("Teste Sem Lote");
+        j.setPosicao("Meia");
+        int id = jogadorRepository.saveAndFlush(j).getId();
+
+        mockMvc.perform(post("/contribuicoes").contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo(id, ", \"valor\": 50")))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(
+                        "Lote não gerado para este jogador. Gere o lote antes de registrar o pagamento."));
+
+        // Nada gravado: nem a linha do mês, nem outra qualquer do jogador
+        org.junit.jupiter.api.Assertions.assertTrue(
+                contribuicaoRepository.findByJogadorIdAndMesAndAno(id, 1, ANO).isEmpty());
+        org.junit.jupiter.api.Assertions.assertTrue(contribuicaoRepository.findByJogadorIdAndAno(id, ANO).isEmpty());
+    }
+
+    @Test
+    @DisplayName("10. RF29: pagamento com lote grava o valor devido, não o valor enviado")
+    void pagamentoComLote() throws Exception {
+        int id = jogadorComMes(SituacaoContribuicao.PENDENTE);
+
+        mockMvc.perform(post("/contribuicoes").contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo(id, ", \"valor\": 999")))
+                .andExpect(status().isOk())
+                .andExpect(content().string("OK"));
+
+        Contribuicao c = contribuicaoRepository.findByJogadorIdAndMesAndAno(id, 1, ANO).orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(SituacaoContribuicao.PAGO, c.getSituacao());
+        org.junit.jupiter.api.Assertions.assertEquals(0, new BigDecimal("50.00").compareTo(c.getValor()));
+    }
 }

@@ -177,7 +177,7 @@ public class FormJogadorView extends JFrame {
         adicionarCampo(p, "Peso (kg)", spPeso, gbc, 0, 3, 1);
         adicionarCampo(p, "Padrinho (Membro do CANA)", cbPadrinho, gbc, 2, 0, 2);
         adicionarCampo(p, "Grau de relação", txtGrauRelacao, gbc, 2, 2, 1);
-        adicionarCampo(p, "Data de admissão", txtDataAdmissao, gbc, 2, 3, 1);
+        adicionarCampo(p, "Data de admissão *", txtDataAdmissao, gbc, 2, 3, 1);
 
         spNivel = new JSpinner(new SpinnerNumberModel(50, 1, 100, 1));
         txtTimeAnterior = new JTextField();
@@ -222,6 +222,14 @@ public class FormJogadorView extends JFrame {
             JOptionPane.showMessageDialog(this, "O nome do jogador é obrigatório.", "Erro de Validação",
                     JOptionPane.ERROR_MESSAGE);
             txtNome.requestFocus();
+            return;
+        }
+
+        // Obrigatória: o lote de contribuições começa no mês de admissão (a API também recusa sem ela)
+        if (br.com.cana.util.DateUtil.ler(txtDataAdmissao.getText()) == null) {
+            JOptionPane.showMessageDialog(this, "A data de admissão é obrigatória (dd/mm/aaaa).",
+                    "Erro de Validação", JOptionPane.ERROR_MESSAGE);
+            txtDataAdmissao.requestFocus();
             return;
         }
 

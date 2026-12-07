@@ -23,6 +23,8 @@ import java.util.Map;
  *
  * Erros dos endpoints de D.M e desconto respondem com texto simples:
  * 400 (valor inválido), 404 (mês sem cobrança) e 409 (situação não permite).
+ * O pagamento (POST /contribuicoes) responde 409 também quando o mês não tem lote (RF29):
+ * ali o pedido é uma ação que a situação atual (lote não gerado) não permite.
  * Os @ExceptionHandler abaixo valem SÓ para este controller.
  */
 @RestController
@@ -52,21 +54,26 @@ public class ContribuicaoController {
         return contribuicaoService.obterMatrizDetalhada(ano, busca);
     }
 
+    /**
+     * Registra o pagamento (RF29). Corpo: { "jogadorId": 1, "mes": 3, "ano": 2026 }.
+     * O "valor" que os clientes ainda mandam é aceito e ignorado: a API grava o valor devido.
+     * Sem o lote do mês: 409 "Lote não gerado para este jogador...", nada é gravado.
+     */
     @PostMapping
     public ResponseEntity<String> registrarPagamento(@RequestBody Map<String, Object> payload) {
         int jogadorId = ((Number) payload.get("jogadorId")).intValue();
         int mes = ((Number) payload.get("mes")).intValue();
         int ano = ((Number) payload.get("ano")).intValue();
-        double valor = payload.containsKey("valor") ? ((Number) payload.get("valor")).doubleValue() : 50.0;
 
-        String resultado = contribuicaoService.registrarPagamento(jogadorId, mes, ano, valor);
+        String resultado = contribuicaoService.registrarPagamento(jogadorId, mes, ano);
         return ResponseEntity.ok(resultado);
     }
 
     @PostMapping("/gerar-lote")
     public ResponseEntity<String> gerarLoteAnual(@RequestBody Map<String, Object> payload) {
         int ano = ((Number) payload.get("ano")).intValue();
-        double valor = payload.containsKey("valor") ? ((Number) payload.get("valor")).doubleValue() : 50.0;
+        double valor = payload.containsKey("valor") ? ((Number) payload.get("valor")).doubleValue()
+                : ContribuicaoService.MENSALIDADE_PADRAO.doubleValue();
 
         String resultado = contribuicaoService.gerarLoteAnual(ano, valor);
         return ResponseEntity.ok(resultado);

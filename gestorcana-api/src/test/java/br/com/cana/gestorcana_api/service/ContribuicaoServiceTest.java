@@ -114,7 +114,7 @@ class ContribuicaoServiceTest {
     @DisplayName("D.M: em mês PAGO responde 409 pedindo o estorno; em D.M, 409")
     void dmSoEmPendente() {
         Jogador j = jogadorComLote();
-        service.registrarPagamento(j.getId(), 1, ANO, 50);
+        service.registrarPagamento(j.getId(), 1, ANO);
         RegraNegocioException e = assertThrows(RegraNegocioException.class, () -> service.marcarDm(j.getId(), 1, ANO));
         assertTrue(e.getMessage().contains("Estorne o pagamento antes"));
 
@@ -156,7 +156,7 @@ class ContribuicaoServiceTest {
     void pagamentoEmDm() {
         Jogador j = jogadorComLote();
         service.marcarDm(j.getId(), 6, ANO);
-        assertThrows(RegraNegocioException.class, () -> service.registrarPagamento(j.getId(), 6, ANO, 50));
+        assertThrows(RegraNegocioException.class, () -> service.registrarPagamento(j.getId(), 6, ANO));
     }
 
     @Test
@@ -198,7 +198,7 @@ class ContribuicaoServiceTest {
         assertDinheiro("30", dto.valorDevido());
         assertTrue(dto.divida());
 
-        assertEquals("OK", service.registrarPagamento(j.getId(), 2, ANO, 50));
+        assertEquals("OK", service.registrarPagamento(j.getId(), 2, ANO));
         Contribuicao c = mes(j, 2);
         assertEquals(SituacaoContribuicao.PAGO, c.getSituacao());
         assertDinheiro("30", c.getValor());
@@ -223,7 +223,7 @@ class ContribuicaoServiceTest {
     @DisplayName("Desconto: em mês PAGO ou D.M responde 409 com a mensagem da regra")
     void descontoSoEmPendente() {
         Jogador j = jogadorComLote();
-        service.registrarPagamento(j.getId(), 1, ANO, 50);
+        service.registrarPagamento(j.getId(), 1, ANO);
         service.marcarDm(j.getId(), 2, ANO);
 
         for (int m : new int[] {1, 2}) {
@@ -255,7 +255,7 @@ class ContribuicaoServiceTest {
     void estornoMantemDesconto() {
         Jogador j = jogadorComLote();
         service.aplicarDesconto(j.getId(), 8, ANO, new BigDecimal("20"));
-        service.registrarPagamento(j.getId(), 8, ANO, 50);
+        service.registrarPagamento(j.getId(), 8, ANO);
         assertThrows(RegraNegocioException.class, () -> service.aplicarDesconto(j.getId(), 8, ANO, BigDecimal.ONE));
 
         service.excluirPagamento(j.getId(), 8, ANO);
@@ -302,7 +302,7 @@ class ContribuicaoServiceTest {
     @DisplayName("pago sincronizado: PAGO e D.M = 1, PENDENTE = 0, e o banco recusa dessincronizar")
     void pagoSincronizado() {
         Jogador j = jogadorComLote();
-        service.registrarPagamento(j.getId(), 1, ANO, 50);
+        service.registrarPagamento(j.getId(), 1, ANO);
         service.marcarDm(j.getId(), 2, ANO);
         assertEquals(1, pagoNoBanco(j, 1));
         assertEquals(1, pagoNoBanco(j, 2));
@@ -340,6 +340,72 @@ class ContribuicaoServiceTest {
         assertNull(porJogador.get(goleiroReserva.getId()));
         assertNull(porJogador.get(avulso.getId()));
         assertNull(porJogador.get(avulsoAcento.getId()));
+    }
+
+    private Jogador jogadorAdmitido(String nome, LocalDate admissao) {
+        Jogador j = jogador(nome, "Meia");
+        j.setDataAdmissao(admissao);
+        return jogadorRepository.saveAndFlush(j);
+    }
+
+    private List<Integer> mesesNoAno(Jogador j) {
+        em.flush();
+        return contribuicaoRepository.findByJogadorIdAndAno(j.getId(), ANO).stream()
+                .map(Contribuicao::getMes).sorted().toList();
+    }
+
+    @Test
+    @DisplayName("Gerar lote: começa no mês de admissão; ano anterior = jan-dez; ano futuro = nada; sem duplicar")
+    void loteRespeitaAdmissao() {
+        Jogador abril = jogadorAdmitido("Admitido Abril", LocalDate.of(ANO, 4, 18));
+        Jogador antigo = jogadorAdmitido("Admitido Antes", LocalDate.of(ANO - 2, 9, 1));
+        Jogador futuro = jogadorAdmitido("Admitido Depois", LocalDate.of(ANO + 1, 2, 1));
+        Jogador goleiro = jogador("Goleiro Admitido", "Goleiro");
+        goleiro.setDataAdmissao(LocalDate.of(ANO, 1, 1));
+        jogadorRepository.saveAndFlush(goleiro);
+
+        service.gerarLoteAnual(ANO, 60);
+
+        assertEquals(java.util.stream.IntStream.rangeClosed(4, 12).boxed().toList(), mesesNoAno(abril));
+        assertEquals(java.util.stream.IntStream.rangeClosed(1, 12).boxed().toList(), mesesNoAno(antigo));
+        assertEquals(List.of(), mesesNoAno(futuro));
+        assertEquals(List.of(), mesesNoAno(goleiro));
+        assertDinheiro("60", mes(abril, 4).getMensalidade());
+
+        // Rodar de novo não duplica nem mexe no que já existe (mês pago continua pago)
+        service.registrarPagamento(abril.getId(), 4, ANO);
+        service.gerarLoteAnual(ANO, 60);
+        assertEquals(9, mesesNoAno(abril).size());
+        assertEquals(SituacaoContribuicao.PAGO, mes(abril, 4).getSituacao());
+    }
+
+    @Test
+    @DisplayName("Mensalidade do ano: a mais usada no lote; ano sem lote = R$ 50,00")
+    void mensalidadeDoAno() {
+        assertDinheiro("50", service.mensalidadeDoAno(ANO));
+
+        Jogador a = jogadorComLote(); // 12 meses de R$ 50,00
+        Jogador b = jogador("Outro Lote", "Meia");
+        for (int mes = 1; mes <= 12; mes++) {
+            Contribuicao c = new Contribuicao();
+            c.setJogadorId(b.getId());
+            c.setAno(ANO);
+            c.setMes(mes);
+            c.setMensalidade(new BigDecimal("70.00"));
+            c.setValor(new BigDecimal("70.00"));
+            c.setSituacao(SituacaoContribuicao.PENDENTE);
+            contribuicaoRepository.save(c);
+        }
+        contribuicaoRepository.flush();
+        // Empate 12 x 12: vale o valor gravado por último (o lote de R$ 70,00)
+        assertDinheiro("70", service.mensalidadeDoAno(ANO));
+
+        // Desconto não muda a mensalidade; um mês de b passa a R$ 50,00: 13 x 11
+        service.aplicarDesconto(a.getId(), 1, ANO, new BigDecimal("10"));
+        Contribuicao c = mes(b, 1);
+        c.setMensalidade(CINQUENTA);
+        contribuicaoRepository.saveAndFlush(c);
+        assertDinheiro("50", service.mensalidadeDoAno(ANO));
     }
 
     /** Grava um mês pendente para o jogador, como se tivesse vindo de um lote antigo. */
@@ -386,7 +452,7 @@ class ContribuicaoServiceTest {
     @DisplayName("Matriz antiga: true para PAGO, D.M e Desc. 100%; detalhada traz situação e desconto")
     void matrizes() {
         Jogador j = jogadorComLote();
-        service.registrarPagamento(j.getId(), 1, ANO, 50);
+        service.registrarPagamento(j.getId(), 1, ANO);
         service.marcarDm(j.getId(), 2, ANO);
         service.aplicarDesconto(j.getId(), 3, ANO, new BigDecimal("50"));
         service.aplicarDesconto(j.getId(), 4, ANO, new BigDecimal("20"));
@@ -461,7 +527,7 @@ class ContribuicaoServiceTest {
         }
         contribuicaoRepository.flush();
         for (int mes = 2; mes <= 12; mes++) {
-            service.registrarPagamento(j.getId(), mes, anoAtual, 50);
+            service.registrarPagamento(j.getId(), mes, anoAtual);
         }
         assertFalse(service.podeJogar(j.getId()), "janeiro pendente é dívida");
 
@@ -482,7 +548,7 @@ class ContribuicaoServiceTest {
         assertTrue(service.obterTextoRecibo(j.getId(), 1, ANO).contains("D.M"));
 
         service.aplicarDesconto(j.getId(), 2, ANO, new BigDecimal("20"));
-        service.registrarPagamento(j.getId(), 2, ANO, 50);
+        service.registrarPagamento(j.getId(), 2, ANO);
         String recibo = service.obterTextoRecibo(j.getId(), 2, ANO);
         assertTrue(recibo.contains("R$ 20,00"), recibo);
         assertTrue(recibo.contains("R$ 30,00"), recibo);

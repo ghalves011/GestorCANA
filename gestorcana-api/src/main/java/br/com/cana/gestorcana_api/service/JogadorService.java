@@ -3,17 +3,24 @@ package br.com.cana.gestorcana_api.service;
 import br.com.cana.gestorcana_api.entity.Endereco;
 import br.com.cana.gestorcana_api.entity.Jogador;
 import br.com.cana.gestorcana_api.entity.SituacaoContribuicao;
+import br.com.cana.gestorcana_api.entity.StatusTemporada;
+import br.com.cana.gestorcana_api.entity.Temporada;
 import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.EnderecoRepository;
 import br.com.cana.gestorcana_api.repository.EventoRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
 import br.com.cana.gestorcana_api.repository.JogadorPartidaRepository;
+import br.com.cana.gestorcana_api.repository.TemporadaRepository;
+import br.com.cana.gestorcana_api.util.RegraJogador;
 import br.com.cana.gestorcana_api.util.TextoUtil;
 import br.com.cana.gestorcana_api.util.ValidacaoUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -43,6 +50,15 @@ public class JogadorService {
     @Autowired
     private TransactionTemplate transactionTemplate;
 
+    @Autowired
+    private TemporadaRepository temporadaRepository;
+
+    @Autowired
+    private ContribuicaoService contribuicaoService;
+
+    // "Hoje" no horário do Brasil (o servidor roda em UTC); os testes trocam o relógio.
+    private Clock relogio = Clock.system(ZoneId.of("America/Sao_Paulo"));
+
     public JogadorService() {
     }
 
@@ -71,11 +87,16 @@ public class JogadorService {
         normalizarEndereco(j.getEndereco());
 
         try {
-            if (j.getEndereco() != null && j.getEndereco().getId() == null) {
-                Endereco endSalvo = enderecoRepository.save(j.getEndereco());
-                j.setEndereco(endSalvo);
-            }
-            jogadorRepository.save(j);
+            // RF30: o lote entra na mesma transação do cadastro. Se a geração falhar,
+            // endereço e jogador também voltam: nada fica pela metade.
+            transactionTemplate.executeWithoutResult(status -> {
+                if (j.getEndereco() != null && j.getEndereco().getId() == null) {
+                    Endereco endSalvo = enderecoRepository.save(j.getEndereco());
+                    j.setEndereco(endSalvo);
+                }
+                jogadorRepository.save(j);
+                gerarLoteDoCadastro(j);
+            });
             return "OK";
         } catch (Exception ex) {
             return "Erro ao persistir dados no banco: " + ex.getMessage();
@@ -96,20 +117,65 @@ public class JogadorService {
         }
 
         j.setNome(TextoUtil.normalizar(j.getNome()));
+        Optional<Jogador> anterior = jogadorRepository.findById(j.getId());
+        boolean eraIsento = anterior.map(RegraJogador::isentoMensalidade).orElse(false);
         // Os apps não mandam "ativo": mantém o que está no banco (reativar é pelo
         // endpoint próprio, não por edição)
-        j.setAtivo(jogadorRepository.findById(j.getId()).map(Jogador::getAtivo).orElse(true));
+        j.setAtivo(anterior.map(Jogador::getAtivo).orElse(true));
         normalizarEndereco(j.getEndereco());
 
         try {
-            if (j.getEndereco() != null) {
-                enderecoRepository.save(j.getEndereco());
-            }
-            jogadorRepository.save(j);
+            transactionTemplate.executeWithoutResult(status -> {
+                if (j.getEndereco() != null) {
+                    enderecoRepository.save(j.getEndereco());
+                }
+                jogadorRepository.save(j);
+                // Deixou de ser isento (ex.: era goleiro e mudou de posição): passa a ter lote
+                if (eraIsento && j.getAtivo() && RegraJogador.participaDasContribuicoes(j)) {
+                    gerarLoteAoDeixarDeSerIsento(j);
+                }
+            });
             return "OK";
         } catch (Exception ex) {
             return "Erro ao atualizar dados: " + ex.getMessage();
         }
+    }
+
+    // --- Lote automático (RF30) ---
+
+    /**
+     * Cadastro novo: lote da temporada vigente a partir do mês de admissão até dezembro
+     * (admissão em ano anterior = o ano todo; em ano futuro = nada agora).
+     * Isentos e meses já existentes ficam de fora (ContribuicaoService.gerarLoteDoJogador).
+     */
+    private void gerarLoteDoCadastro(Jogador j) {
+        Integer ano = anoVigente();
+        if (ano != null) {
+            contribuicaoService.gerarLoteDoJogador(j, ano,
+                    ContribuicaoService.mesInicialDoLote(ano, j.getDataAdmissao()));
+        }
+    }
+
+    /** Edição: só os meses a partir do mês atual ou da admissão, o que for mais tarde. */
+    private void gerarLoteAoDeixarDeSerIsento(Jogador j) {
+        Integer ano = anoVigente();
+        if (ano == null) {
+            return;
+        }
+        LocalDate hoje = LocalDate.now(relogio);
+        LocalDate admissao = j.getDataAdmissao();
+        LocalDate inicio = (admissao != null && admissao.isAfter(hoje)) ? admissao : hoje;
+        contribuicaoService.gerarLoteDoJogador(j, ano, ContribuicaoService.mesInicialDoLote(ano, inicio));
+    }
+
+    /** Ano da temporada VIGENTE, ou null se não houver (aí nenhum lote é gerado). */
+    private Integer anoVigente() {
+        return temporadaRepository.findByStatus(StatusTemporada.VIGENTE).map(Temporada::getAno).orElse(null);
+    }
+
+    /** Só para os testes fixarem a data de "hoje". */
+    void usarRelogio(Clock relogio) {
+        this.relogio = relogio;
     }
 
     /**
@@ -232,6 +298,10 @@ public class JogadorService {
         }
         if (j.getDataNascimento() == null) {
             return "A data de nascimento é obrigatória.";
+        }
+        // O lote de contribuições começa no mês de admissão (RF30): sem ela não há como gerar
+        if (j.getDataAdmissao() == null) {
+            return "A data de admissão é obrigatória.";
         }
 
         return validarEndereco(j.getEndereco());
