@@ -27,27 +27,38 @@ public class WhatsAppUtil {
     }
 
     /**
+     * Link do WhatsApp Web: com telefone, direto na conversa do jogador; sem telefone, o
+     * usuário escolhe quem vai receber (recibo, prestação de contas).
+     */
+    static String montarUrl(String telefone, String texto) {
+        String textoCodificado = codificar(texto);
+        if (telefone != null && !telefone.trim().isEmpty()) {
+            return "https://web.whatsapp.com/send?phone=" + numeroComPais(telefone) + "&text=" + textoCodificado;
+        }
+        return "https://web.whatsapp.com/send?text=" + textoCodificado;
+    }
+
+    /**
+     * Só os dígitos do telefone, com o código do país (55), igual ao mobile:
+     * - DDD + número (10 ou 11 dígitos) sempre recebe o 55, inclusive o DDD 55 (RS);
+     * - 12 ou 13 dígitos começando com 55: o código do país já está lá, mantém.
+     * Os demais casos seguem a regra antiga: com 10 dígitos ou mais e sem o 55 na frente, recebe o 55.
+     */
+    static String numeroComPais(String telefone) {
+        String apenasNumeros = telefone.replaceAll("\\D", "");
+        int tamanho = apenasNumeros.length();
+        if (tamanho >= 10 && (tamanho <= 11 || !apenasNumeros.startsWith("55"))) {
+            return "55" + apenasNumeros;
+        }
+        return apenasNumeros;
+    }
+
+    /**
      * Abre o WhatsApp Web direto na conversa do jogador com o texto preenchido.
      */
     public static void enviarMensagem(String telefone, String texto) {
         try {
-            String textoCodificado = codificar(texto);
-
-            String url;
-            if (telefone != null && !telefone.trim().isEmpty()) {
-                // Remove tudo que não for número (parênteses, traços, espaços)
-                String apenasNumeros = telefone.replaceAll("\\D", "");
-
-                // Se o usuário não digitou o código do país (55), adiciona automaticamente
-                if (!apenasNumeros.startsWith("55") && apenasNumeros.length() >= 10) {
-                    apenasNumeros = "55" + apenasNumeros;
-                }
-
-                url = "https://web.whatsapp.com/send?phone=" + apenasNumeros + "&text=" + textoCodificado;
-            } else {
-                // Se não tiver telefone, abre a API geral para o usuário escolher quem vai receber
-                url = "https://web.whatsapp.com/send?text=" + textoCodificado;
-            }
+            String url = montarUrl(telefone, texto);
 
             // Executa o drible para abrir o navegador padrão do sistema operacional
             if (Desktop.isDesktopSupported()) {

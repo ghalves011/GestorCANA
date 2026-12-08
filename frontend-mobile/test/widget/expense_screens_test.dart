@@ -11,6 +11,9 @@ import 'package:gestorcana_mobile/features/expenses/providers/despesa_providers.
 import 'package:gestorcana_mobile/features/expenses/screens/expense_form_screen.dart';
 import 'package:gestorcana_mobile/features/expenses/screens/expense_search_screen.dart';
 import 'package:gestorcana_mobile/features/home/screens/finance_menu_screen.dart';
+import 'package:gestorcana_mobile/features/reports/providers/relatorio_providers.dart';
+
+import '../support/relatorios_falsos.dart';
 
 /// Repository falso: nada de rede; guarda o que a tela mandou.
 class _RepoFalso extends DespesaRepository {
@@ -29,7 +32,7 @@ class _RepoFalso extends DespesaRepository {
     Despesa(
       id: 2,
       nome: 'Água',
-      data: DateTime(2026, 12, 1),
+      data: DateTime(2026, 12, 2), // a mais recente: vem primeiro na tela
       tipo: 'BEBIDAS_ALIMENTACAO',
       tipoRotulo: 'Bebidas e alimentação',
       quantidade: 2,
@@ -74,21 +77,38 @@ class _RepoFalso extends DespesaRepository {
   Future<void> excluir(int id) async => excluido = id;
 }
 
-Future<_RepoFalso> _abrir(WidgetTester tester, Widget tela) async {
+/// As telas abertas num teste: o cadastro, os relatórios e o exportador falsos.
+class _Falsos {
+  _Falsos(this.repo)
+      : relatorios = RelatorioRepositoryFalso(despesasGravadas: () => repo.gravadas),
+        exportador = ExportadorExcelFalso();
+
+  final _RepoFalso repo;
+  final RelatorioRepositoryFalso relatorios;
+  final ExportadorExcelFalso exportador;
+}
+
+Future<_Falsos> _abrirComRelatorios(WidgetTester tester, Widget tela) async {
   tester.view.physicalSize = const Size(1200, 2400);
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
 
-  final _RepoFalso repo = _RepoFalso();
+  final _Falsos f = _Falsos(_RepoFalso());
   await tester.pumpWidget(
     ProviderScope(
-      overrides: <Override>[despesaRepositoryProvider.overrideWithValue(repo)],
+      overrides: <Override>[
+        despesaRepositoryProvider.overrideWithValue(f.repo),
+        relatorioRepositoryProvider.overrideWithValue(f.relatorios),
+        exportadorExcelProvider.overrideWithValue(f.exportador),
+      ],
       child: MaterialApp(home: tela),
     ),
   );
   await tester.pumpAndSettle();
-  return repo;
+  return f;
 }
+
+Future<_RepoFalso> _abrir(WidgetTester tester, Widget tela) async => (await _abrirComRelatorios(tester, tela)).repo;
 
 Finder _campo(String chave) => find.byKey(Key(chave));
 
@@ -255,23 +275,106 @@ void main() {
     expect(find.text('Nova despesa'), findsOneWidget);
   });
 
-  testWidgets('Pesquisa: total do filtro no rodapé e filtro por tipo', (WidgetTester tester) async {
-    await _abrir(tester, const ExpenseSearchScreen());
+  testWidgets('Pesquisa: mais recente primeiro, subtotal por tipo e total do filtro', (WidgetTester tester) async {
+    final _Falsos f = await _abrirComRelatorios(tester, const ExpenseSearchScreen());
 
-    // 3 × 120,00 + 2 × 5,50 = 371,00
-    expect(find.text('Bolas'), findsOneWidget);
-    expect(find.text('Água'), findsOneWidget);
+    // A API devolve em ordem cronológica; a tela mostra a mais recente (Água, 02/12) primeiro
+    expect(tester.getTopLeft(find.text('Água')).dy, lessThan(tester.getTopLeft(find.text('Bolas')).dy));
+
+    // Subtotal por tipo, do maior para o menor, acima da lista
+    expect(find.byKey(const Key('subtotais-por-tipo')), findsOneWidget);
+    expect(find.text('Material esportivo (1)'), findsOneWidget);
+    expect(find.text('Bebidas e alimentação (1)'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('subtotal-MATERIAL_ESPORTIVO'))).data, 'R\$ 360,00');
+    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('subtotal-BEBIDAS_ALIMENTACAO'))).data, 'R\$ 11,00');
+    expect(
+      tester.getTopLeft(find.text('Material esportivo (1)')).dy,
+      lessThan(tester.getTopLeft(find.text('Bebidas e alimentação (1)')).dy),
+    );
+
+    // 3 × 120,00 + 2 × 5,50 = 371,00 (somado na API)
     expect(tester.widget<Text>(_campo('total-filtro')).data, 'R\$ 371,00');
     expect(find.text('Total do filtro (2 despesas)'), findsOneWidget);
+
+    // Abre no mês atual, todos os tipos
+    final DateTime hoje = hojeEmSaoPaulo();
+    expect(f.relatorios.filtrosDespesas.last.parametros, <String, dynamic>{'ano': hoje.year, 'mes': hoje.month});
+  });
+
+  testWidgets('Pesquisa: o filtro por tipo vai para a API', (WidgetTester tester) async {
+    final _Falsos f = await _abrirComRelatorios(tester, const ExpenseSearchScreen());
 
     await tester.tap(find.byType(DropdownButtonFormField<String?>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Bebidas e alimentação').last);
     await tester.pumpAndSettle();
 
+    expect(f.relatorios.filtrosDespesas.last.tipo, 'BEBIDAS_ALIMENTACAO');
     expect(find.text('Bolas'), findsNothing);
+    expect(find.byKey(const ValueKey<String>('subtotal-MATERIAL_ESPORTIVO')), findsNothing);
     expect(tester.widget<Text>(_campo('total-filtro')).data, 'R\$ 11,00');
     expect(find.text('Total do filtro (1 despesa)'), findsOneWidget);
+  });
+
+  testWidgets('Período: Ano inteiro desliga o mês; Geral desliga mês e ano', (WidgetTester tester) async {
+    final _Falsos f = await _abrirComRelatorios(tester, const ExpenseSearchScreen());
+    final int ano = hojeEmSaoPaulo().year;
+    bool ligado(String rotulo) =>
+        tester.widget<DropdownButton<int>>(find.descendant(
+          of: find.ancestor(of: find.text(rotulo), matching: find.byType(DropdownButtonFormField<int>)),
+          matching: find.byType(DropdownButton<int>),
+        )).onChanged != null;
+
+    expect(find.text('Mês'), findsWidgets);
+    expect(ligado('Ano'), isTrue);
+
+    await tester.tap(find.text('Ano inteiro'));
+    await tester.pumpAndSettle();
+    expect(f.relatorios.filtrosDespesas.last.parametros, <String, dynamic>{'ano': ano});
+    expect(f.relatorios.filtrosDespesas.last.nomeExcel, 'Despesas_$ano.xlsx');
+    expect(ligado('Ano'), isTrue);
+    expect(ligado(kMeses[hojeEmSaoPaulo().month - 1]), isFalse);
+
+    await tester.tap(find.text('Geral'));
+    await tester.pumpAndSettle();
+    expect(f.relatorios.filtrosDespesas.last.parametros, isEmpty);
+    expect(f.relatorios.filtrosDespesas.last.nomeExcel, 'Despesas_geral.xlsx');
+    expect(ligado('Ano'), isFalse);
+  });
+
+  testWidgets('Exportar Excel baixa com os mesmos filtros e abre o compartilhar', (WidgetTester tester) async {
+    final _Falsos f = await _abrirComRelatorios(tester, const ExpenseSearchScreen());
+    final DateTime hoje = hojeEmSaoPaulo();
+    final String nome = 'Despesas_${hoje.year}-${hoje.month.toString().padLeft(2, '0')}.xlsx';
+
+    await tester.tap(find.byKey(const Key('exportar-excel')));
+    await tester.pumpAndSettle();
+
+    expect(f.relatorios.downloads, <String>['despesas $nome']);
+    expect(f.exportador.compartilhados, <String>[nome]);
+  });
+
+  testWidgets('Exportar Excel: erro da API aparece num aviso', (WidgetTester tester) async {
+    final _Falsos f = await _abrirComRelatorios(tester, const ExpenseSearchScreen());
+    f.relatorios.erroNoDownload = ApiException('Chave de acesso inválida.', statusCode: 401);
+
+    await tester.tap(find.byKey(const Key('exportar-excel')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Não foi possível gerar a planilha: Chave de acesso inválida.'), findsOneWidget);
+    expect(f.exportador.compartilhados, isEmpty);
+  });
+
+  testWidgets('Pesquisa sem despesas: aviso e total zerado', (WidgetTester tester) async {
+    final _Falsos f = await _abrirComRelatorios(tester, const ExpenseSearchScreen());
+    f.repo.gravadas.clear();
+    f.relatorios.filtrosDespesas.clear();
+    await tester.tap(find.text('Ano inteiro'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Nenhuma despesa neste filtro.'), findsOneWidget);
+    expect(tester.widget<Text>(_campo('total-filtro')).data, 'R\$ 0,00');
+    expect(f.relatorios.filtrosDespesas, hasLength(1));
   });
 
   testWidgets('Pesquisa abre no mês atual e tem puxar para atualizar', (WidgetTester tester) async {

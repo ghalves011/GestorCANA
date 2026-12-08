@@ -17,10 +17,12 @@ import '../models/contribuicao_regras.dart';
 import '../providers/contribuicao_providers.dart';
 import '../widgets/month_cell.dart';
 import '../widgets/receipt_share_sheet.dart';
+import 'delinquents_screen.dart';
 
 /// Mirrors ContribuicaoView: Jan-Dec matrix per player for a season, with
 /// bulk-generate, pay/reverse and receipt-share flows (toque), and D.M /
 /// desconto (toque longo). Goleiros e avulsos não aparecem (a API já os tira).
+/// O botão "Inadimplentes" abre o relatório de quem deve (InadimplentesScreen).
 class ContributionsScreen extends ConsumerStatefulWidget {
   const ContributionsScreen({super.key});
 
@@ -311,29 +313,48 @@ class _ContributionsScreenState extends ConsumerState<ContributionsScreen> {
     }
   }
 
+  /// "Exibir: Apelido | Nome" à esquerda e o botão "Inadimplentes" à direita.
   Widget _seletorExibicao() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      // Wrap: em tela estreita (ou fonte grande) o seletor desce para a linha de baixo
-      // em vez de estourar a largura.
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      child: Row(
         children: <Widget>[
-          const Text('Exibir:'),
-          SegmentedButton<ExibicaoJogador>(
-            showSelectedIcon: false,
-            style: const ButtonStyle(visualDensity: VisualDensity.compact),
-            segments: const <ButtonSegment<ExibicaoJogador>>[
-              ButtonSegment<ExibicaoJogador>(value: ExibicaoJogador.apelido, label: Text('Apelido')),
-              ButtonSegment<ExibicaoJogador>(value: ExibicaoJogador.nome, label: Text('Nome')),
-            ],
-            selected: <ExibicaoJogador>{_exibicao},
-            onSelectionChanged: (Set<ExibicaoJogador> s) => setState(() => _exibicao = s.first),
+          Expanded(child: _wrapExibicao()),
+          const SizedBox(width: 8),
+          // Relatório de quem deve, quais meses e quanto (só meses já vencidos)
+          OutlinedButton.icon(
+            key: const Key('botao-inadimplentes'),
+            icon: const Icon(Icons.money_off_outlined, size: 18),
+            label: const Text('Inadimplentes'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const InadimplentesScreen()),
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _wrapExibicao() {
+    // Wrap: em tela estreita (ou fonte grande) o seletor desce para a linha de baixo
+    // em vez de estourar a largura.
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: <Widget>[
+        const Text('Exibir:'),
+        SegmentedButton<ExibicaoJogador>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: const <ButtonSegment<ExibicaoJogador>>[
+            ButtonSegment<ExibicaoJogador>(value: ExibicaoJogador.apelido, label: Text('Apelido')),
+            ButtonSegment<ExibicaoJogador>(value: ExibicaoJogador.nome, label: Text('Nome')),
+          ],
+          selected: <ExibicaoJogador>{_exibicao},
+          onSelectionChanged: (Set<ExibicaoJogador> s) => setState(() => _exibicao = s.first),
+        ),
+      ],
     );
   }
 

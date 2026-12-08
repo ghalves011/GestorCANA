@@ -10,6 +10,9 @@ import 'package:gestorcana_mobile/features/cash/providers/caixa_providers.dart';
 import 'package:gestorcana_mobile/features/cash/screens/accountability_screen.dart';
 import 'package:gestorcana_mobile/features/cash/screens/cash_screen.dart';
 import 'package:gestorcana_mobile/features/home/screens/finance_menu_screen.dart';
+import 'package:gestorcana_mobile/features/reports/providers/relatorio_providers.dart';
+
+import '../support/relatorios_falsos.dart';
 
 /// "Hoje" = 04/12/2026 em São Paulo.
 final DateTime _agora = DateTime.utc(2026, 12, 4, 13);
@@ -251,5 +254,30 @@ void main() {
       expect(tester.widget<ButtonStyleButton>(find.byKey(const Key('prestacao-copiar'))).onPressed, isNull);
       expect(tester.widget<ButtonStyleButton>(find.byKey(const Key('prestacao-compartilhar'))).onPressed, isNull);
     });
+  });
+
+  testWidgets('Caixa: Exportar Excel baixa o resumo do ano escolhido e abre o compartilhar', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final RelatorioRepositoryFalso relatorios = RelatorioRepositoryFalso();
+    final ExportadorExcelFalso exportador = ExportadorExcelFalso();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          caixaRepositoryProvider.overrideWithValue(_RepoFalso()),
+          relatorioRepositoryProvider.overrideWithValue(relatorios),
+          exportadorExcelProvider.overrideWithValue(exportador),
+        ],
+        child: MaterialApp(home: CashScreen(agora: _agora)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('exportar-excel')));
+    await tester.pumpAndSettle();
+
+    expect(relatorios.downloads, <String>['caixa Caixa_2026.xlsx']);
+    expect(exportador.compartilhados, <String>['Caixa_2026.xlsx']);
   });
 }

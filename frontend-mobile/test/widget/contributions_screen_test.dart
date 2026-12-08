@@ -9,6 +9,10 @@ import 'package:gestorcana_mobile/features/contributions/models/contribuicao_lin
 import 'package:gestorcana_mobile/features/contributions/providers/contribuicao_providers.dart';
 import 'package:gestorcana_mobile/features/contributions/screens/contributions_screen.dart';
 import 'package:gestorcana_mobile/features/contributions/widgets/month_cell.dart';
+import 'package:gestorcana_mobile/features/contributions/screens/delinquents_screen.dart';
+import 'package:gestorcana_mobile/features/reports/providers/relatorio_providers.dart';
+
+import '../support/relatorios_falsos.dart';
 
 const String kNomeLongo = 'Joaquim José da Silva Xavier dos Santos Oliveira Júnior';
 
@@ -75,15 +79,18 @@ class _RepoFalso extends ContribuicaoRepository {
 }
 
 /// Abre a tela numa largura de celular (360 dp).
-Future<_RepoFalso> _abrir(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(1080, 2400);
+Future<_RepoFalso> _abrir(WidgetTester tester, {Size tamanho = const Size(1080, 2400)}) async {
+  tester.view.physicalSize = tamanho;
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
 
   final _RepoFalso repo = _RepoFalso();
   await tester.pumpWidget(
     ProviderScope(
-      overrides: <Override>[contribuicaoRepositoryProvider.overrideWithValue(repo)],
+      overrides: <Override>[
+        contribuicaoRepositoryProvider.overrideWithValue(repo),
+        relatorioRepositoryProvider.overrideWithValue(RelatorioRepositoryFalso()),
+      ],
       child: const MaterialApp(home: ContributionsScreen()),
     ),
   );
@@ -258,5 +265,19 @@ void main() {
     await tester.tap(find.text('Confirmar'));
     await tester.pumpAndSettle();
     expect(find.text('D.M só pode ser marcado em mês pendente. Estorne o pagamento antes.'), findsOneWidget);
+  });
+
+  testWidgets('Botão Inadimplentes abre o relatório', (WidgetTester tester) async {
+    await _abrir(tester);
+    await tester.tap(find.byKey(const Key('botao-inadimplentes')));
+    await tester.pumpAndSettle();
+    expect(find.byType(InadimplentesScreen), findsOneWidget);
+    expect(find.text('Até o mês'), findsOneWidget);
+  });
+
+  testWidgets('Celular pequeno (320 dp): o botão Inadimplentes não estoura a largura', (WidgetTester tester) async {
+    await _abrir(tester, tamanho: const Size(960, 1704));
+    expect(find.byKey(const Key('botao-inadimplentes')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

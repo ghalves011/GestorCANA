@@ -16,8 +16,14 @@ class WhatsAppUtils {
       return Uri.parse('https://wa.me/?text=$encoded');
     }
     String digits = _onlyDigits(telefone);
-    if (!digits.startsWith('55')) {
+    // DDD + número (10 ou 11 dígitos) sempre leva o 55, inclusive o DDD 55 (RS);
+    // mais longo e já começando com 55, o código do país já está lá
+    if (digits.length <= 11 || !digits.startsWith('55')) {
       digits = '55$digits';
+    }
+    // Sem texto (ex.: tocar no telefone do inadimplente): só abre a conversa
+    if (texto.isEmpty) {
+      return Uri.parse('https://wa.me/$digits');
     }
     return Uri.parse('https://wa.me/$digits?text=$encoded');
   }

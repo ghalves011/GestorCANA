@@ -29,12 +29,14 @@ class DespesaTile extends StatelessWidget {
   }
 }
 
-/// Rodapé da pesquisa com o total do que está filtrado.
+/// Rodapé da pesquisa com o total do que está filtrado e, se houver, uma ação embaixo
+/// (o "Exportar Excel").
 class TotalDespesasRodape extends StatelessWidget {
-  const TotalDespesasRodape({super.key, required this.totalCentavos, required this.quantidade});
+  const TotalDespesasRodape({super.key, required this.totalCentavos, required this.quantidade, this.acao});
 
   final int totalCentavos;
   final int quantidade;
+  final Widget? acao;
 
   @override
   Widget build(BuildContext context) {
@@ -50,16 +52,23 @@ class TotalDespesasRodape extends StatelessWidget {
         top: false,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Expanded(
-                child: Text('Total do filtro ($descricao)', style: Theme.of(context).textTheme.bodyMedium),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text('Total do filtro ($descricao)', style: Theme.of(context).textTheme.bodyMedium),
+                  ),
+                  Text(
+                    Dinheiro.formatar(totalCentavos),
+                    key: const Key('total-filtro'),
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ],
               ),
-              Text(
-                Dinheiro.formatar(totalCentavos),
-                key: const Key('total-filtro'),
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-              ),
+              if (acao != null) ...<Widget>[const SizedBox(height: 8), acao!],
             ],
           ),
         ),

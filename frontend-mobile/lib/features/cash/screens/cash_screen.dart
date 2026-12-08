@@ -5,6 +5,8 @@ import '../../../core/widgets/app_scaffold.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
 import '../../expenses/models/despesa.dart';
+import '../../reports/providers/relatorio_providers.dart';
+import '../../reports/widgets/botao_exportar_excel.dart';
 import '../models/caixa.dart';
 import '../providers/caixa_providers.dart';
 import 'accountability_screen.dart';
@@ -13,7 +15,8 @@ import 'accountability_screen.dart';
 /// - no topo, o saldo em caixa acumulado desde o início (vermelho se negativo);
 /// - o seletor de ano e o resumo mês a mês em cartões (entradas pelo mês de referência
 ///   da mensalidade, saídas pela data da despesa);
-/// - embaixo, o botão "Prestação de contas" (RF31).
+/// - embaixo, "Exportar Excel" (o resumo do ano em .xlsx, para compartilhar) e o botão
+///   "Prestação de contas" (RF31).
 class CashScreen extends ConsumerStatefulWidget {
   const CashScreen({super.key, this.agora});
 
@@ -69,16 +72,25 @@ class _CashScreenState extends ConsumerState<CashScreen> {
       bottomBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: SizedBox(
-            height: 52,
-            child: ElevatedButton.icon(
-              key: const Key('caixa-prestacao'),
-              icon: const Icon(Icons.campaign_outlined),
-              label: const Text('Prestação de contas'),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => AccountabilityScreen(agora: widget.agora)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              // O resumo do ano escolhido em .xlsx (montado na API), para compartilhar
+              BotaoExportarExcel(baixar: () => ref.read(relatorioRepositoryProvider).excelCaixa(_ano)),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 52,
+                child: ElevatedButton.icon(
+                  key: const Key('caixa-prestacao'),
+                  icon: const Icon(Icons.campaign_outlined),
+                  label: const Text('Prestação de contas'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => AccountabilityScreen(agora: widget.agora)),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),

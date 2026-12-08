@@ -4,7 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
+import '../../reports/models/relatorios.dart';
+import '../../reports/providers/relatorio_providers.dart';
+import '../../reports/widgets/botao_exportar_excel.dart';
 import '../models/despesa.dart';
+import '../models/dinheiro.dart';
 import '../models/tipo_despesa.dart';
 import '../providers/despesa_providers.dart';
 import '../widgets/despesa_tile.dart';
@@ -14,14 +18,14 @@ const List<String> kMeses = <String>[
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ];
 
-/// Pesquisa de despesas (mesmo papel do PlayerSearchScreen / DialogBuscaDespesaView).
+/// Pesquisa e relatório de despesas (mesmo papel do DialogBuscaDespesaView; RF17, RF18, RF19).
 ///
-/// Filtros de mês/ano (abre no mês atual) e de tipo; puxar para baixo atualiza.
+/// Filtros: período (mês, ano inteiro ou geral), mês/ano (abre no mês atual) e tipo; puxar
+/// para baixo atualiza. Os dados vêm de GET /relatorios/despesas (exige a chave): a lista,
+/// o subtotal por tipo e o total, somados na API. A API devolve em ordem cronológica (a do
+/// Excel); a tela mostra da mais recente para a mais antiga.
 /// Tocar num item devolve o id para o formulário abrir a despesa para editar.
-///
-/// Preparada para os relatórios de despesas (RF17-RF19, próximo cartão): eles
-/// entram como ações da AppBar ou acima do rodapé, reaproveitando [_periodo],
-/// [_tipoFiltro] e a lista filtrada.
+/// "Exportar Excel" baixa o .xlsx com os mesmos filtros e abre o compartilhar.
 class ExpenseSearchScreen extends ConsumerStatefulWidget {
   const ExpenseSearchScreen({super.key});
 
@@ -30,6 +34,7 @@ class ExpenseSearchScreen extends ConsumerStatefulWidget {
 }
 
 class _ExpenseSearchScreenState extends ConsumerState<ExpenseSearchScreen> {
+  PeriodoRelatorio _periodo = PeriodoRelatorio.mes;
   late int _ano;
   late int _mes;
   String? _tipoFiltro; // null = todos os tipos
@@ -42,19 +47,20 @@ class _ExpenseSearchScreenState extends ConsumerState<ExpenseSearchScreen> {
     _mes = hoje.month;
   }
 
-  PeriodoDespesa get _periodo => PeriodoDespesa(ano: _ano, mes: _mes);
-
-  List<Despesa> _filtrar(List<Despesa> despesas) {
-    if (_tipoFiltro == null) return despesas;
-    return despesas.where((Despesa d) => d.tipo == _tipoFiltro).toList();
-  }
+  /// Ano e mês só entram quando o período usa cada um (o cache não muda à toa).
+  FiltroRelatorioDespesas get _filtro => FiltroRelatorioDespesas(
+        periodo: _periodo,
+        ano: _periodo == PeriodoRelatorio.geral ? 0 : _ano,
+        mes: _periodo == PeriodoRelatorio.mes ? _mes : 0,
+        tipo: _tipoFiltro,
+      );
 
   @override
   Widget build(BuildContext context) {
-    final AsyncValue<List<Despesa>> async = ref.watch(despesasDoPeriodoProvider(_periodo));
+    final FiltroRelatorioDespesas filtro = _filtro;
+    final AsyncValue<RelatorioDespesas> async = ref.watch(relatorioDespesasProvider(filtro));
+    final RelatorioDespesas? relatorio = async.valueOrNull;
     final List<TipoDespesa> tipos = ref.watch(tiposDespesaProvider).valueOrNull ?? const <TipoDespesa>[];
-    final List<Despesa> filtradas = _filtrar(async.valueOrNull ?? const <Despesa>[]);
-    final int totalCentavos = filtradas.fold<int>(0, (int soma, Despesa d) => soma + d.totalCentavos);
     final int anoAtual = hojeEmSaoPaulo().year;
 
     return Scaffold(
@@ -63,6 +69,26 @@ class _ExpenseSearchScreenState extends ConsumerState<ExpenseSearchScreen> {
         children: <Widget>[
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+            child: SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<PeriodoRelatorio>(
+                key: const Key('filtro-periodo'),
+                showSelectedIcon: false,
+                style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                segments: <ButtonSegment<PeriodoRelatorio>>[
+                  for (final PeriodoRelatorio p in PeriodoRelatorio.values)
+                    ButtonSegment<PeriodoRelatorio>(
+                      value: p,
+                      label: Text(p == PeriodoRelatorio.geral ? 'Geral' : p.rotulo, softWrap: false),
+                    ),
+                ],
+                selected: <PeriodoRelatorio>{_periodo},
+                onSelectionChanged: (Set<PeriodoRelatorio> s) => setState(() => _periodo = s.first),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
             child: Row(
               children: <Widget>[
                 Expanded(
@@ -74,7 +100,8 @@ class _ExpenseSearchScreenState extends ConsumerState<ExpenseSearchScreen> {
                     items: <DropdownMenuItem<int>>[
                       for (int m = 1; m <= 12; m++) DropdownMenuItem<int>(value: m, child: Text(kMeses[m - 1])),
                     ],
-                    onChanged: (int? v) => setState(() => _mes = v ?? _mes),
+                    // O mês só vale no período "Mês"
+                    onChanged: _periodo == PeriodoRelatorio.mes ? (int? v) => setState(() => _mes = v ?? _mes) : null,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -88,7 +115,9 @@ class _ExpenseSearchScreenState extends ConsumerState<ExpenseSearchScreen> {
                       for (int a = anoAtual; a >= anoAtual - 10; a--)
                         DropdownMenuItem<int>(value: a, child: Text('$a')),
                     ],
-                    onChanged: (int? v) => setState(() => _ano = v ?? _ano),
+                    // O ano vale no "Mês" e no "Ano inteiro"
+                    onChanged:
+                        _periodo == PeriodoRelatorio.geral ? null : (int? v) => setState(() => _ano = v ?? _ano),
                   ),
                 ),
               ],
@@ -109,22 +138,25 @@ class _ExpenseSearchScreenState extends ConsumerState<ExpenseSearchScreen> {
           ),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () => ref.refresh(despesasDoPeriodoProvider(_periodo).future),
+              onRefresh: () => ref.refresh(relatorioDespesasProvider(filtro).future),
               child: async.when(
                 loading: () => const LoadingView(),
                 error: (Object error, StackTrace stackTrace) => _rolavel(
-                  ErrorView(error: error, onRetry: () => ref.invalidate(despesasDoPeriodoProvider(_periodo))),
+                  ErrorView(error: error, onRetry: () => ref.invalidate(relatorioDespesasProvider(filtro))),
                 ),
-                data: (_) {
-                  if (filtradas.isEmpty) {
+                data: (RelatorioDespesas r) {
+                  if (r.despesas.isEmpty) {
                     return _rolavel(const EmptyState(message: 'Nenhuma despesa neste filtro.'));
                   }
+                  final List<Despesa> lista = r.maisRecentesPrimeiro;
+                  // Primeiro item: o subtotal por tipo; depois as despesas
                   return ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    itemCount: filtradas.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemCount: lista.length + 1,
+                    separatorBuilder: (_, int index) => index == 0 ? const SizedBox.shrink() : const Divider(height: 1),
                     itemBuilder: (BuildContext context, int index) {
-                      final Despesa d = filtradas[index];
+                      if (index == 0) return _SubtotaisPorTipo(subtotais: r.subtotais);
+                      final Despesa d = lista[index - 1];
                       return DespesaTile(despesa: d, onTap: () => Navigator.of(context).pop(d.id));
                     },
                   );
@@ -134,7 +166,13 @@ class _ExpenseSearchScreenState extends ConsumerState<ExpenseSearchScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: TotalDespesasRodape(totalCentavos: totalCentavos, quantidade: filtradas.length),
+      bottomNavigationBar: TotalDespesasRodape(
+        totalCentavos: relatorio?.totalCentavos ?? 0,
+        quantidade: relatorio?.quantidade ?? 0,
+        acao: BotaoExportarExcel(
+          baixar: relatorio == null ? null : () => ref.read(relatorioRepositoryProvider).excelDespesas(filtro),
+        ),
+      ),
     );
   }
 
@@ -144,6 +182,45 @@ class _ExpenseSearchScreenState extends ConsumerState<ExpenseSearchScreen> {
       builder: (BuildContext context, BoxConstraints constraints) => ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: <Widget>[SizedBox(height: constraints.maxHeight, child: filho)],
+      ),
+    );
+  }
+}
+
+/// Subtotal por tipo (RF18), do maior para o menor: "Manutenção do campo (2)  R$ 1.060,00".
+/// Começa aberto; tocar no título recolhe, para sobrar espaço para a lista.
+class _SubtotaisPorTipo extends StatelessWidget {
+  const _SubtotaisPorTipo({required this.subtotais});
+
+  final List<SubtotalTipoDespesa> subtotais;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme texto = Theme.of(context).textTheme;
+    return Card(
+      key: const Key('subtotais-por-tipo'),
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: ExpansionTile(
+        initiallyExpanded: true,
+        title: Text('Subtotal por tipo', style: texto.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        children: <Widget>[
+          for (final SubtotalTipoDespesa s in subtotais)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: <Widget>[
+                  Expanded(child: Text('${s.tipoRotulo} (${s.quantidade})', style: texto.bodyMedium)),
+                  const SizedBox(width: 8),
+                  Text(
+                    Dinheiro.formatar(s.totalCentavos),
+                    key: ValueKey<String>('subtotal-${s.tipo}'),
+                    style: texto.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

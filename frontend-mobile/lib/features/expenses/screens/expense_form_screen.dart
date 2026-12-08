@@ -10,6 +10,7 @@ import '../data/despesa_repository.dart';
 import '../models/despesa.dart';
 import '../models/dinheiro.dart';
 import '../models/tipo_despesa.dart';
+import '../../reports/providers/relatorio_providers.dart';
 import '../providers/despesa_providers.dart';
 import '../widgets/moeda_input_formatter.dart';
 import 'expense_search_screen.dart';
@@ -162,6 +163,7 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
     try {
       final Despesa salva = await ref.read(despesaRepositoryProvider).salvar(id: _idEmEdicao, corpo: corpo);
       ref.invalidate(despesasDoPeriodoProvider);
+      ref.invalidate(relatorioDespesasProvider);
       if (!mounted) return;
 
       // Confirma com o que a API gravou de verdade e volta para "nova despesa"
@@ -203,6 +205,7 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
     try {
       await ref.read(despesaRepositoryProvider).excluir(id);
       ref.invalidate(despesasDoPeriodoProvider);
+      ref.invalidate(relatorioDespesasProvider);
       if (!mounted) return;
       _novaDespesa();
       _mostrarSnack('Despesa excluída: $nome');
