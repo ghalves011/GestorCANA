@@ -215,6 +215,35 @@ public class ApiClient {
         return corpo;
     }
 
+    /** Arquivo baixado da API (ex.: um .xlsx): o conteúdo e o nome que a API sugere (pode ser null). */
+    public record Arquivo(byte[] conteudo, String nome) {
+    }
+
+    // GET de um arquivo (bytes), que falha com a mensagem da API quando ela recusa (status >= 300).
+    // O nome vem do Content-Disposition: attachment; filename="Caixa_2026.xlsx".
+    public static Arquivo baixarOuFalha(String endpoint) throws Exception {
+        HttpRequest request = requisicao(endpoint).GET().build();
+        HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        if (response.statusCode() == 401) {
+            throw new Exception(MENSAGEM_SEM_CHAVE);
+        }
+        if (response.statusCode() >= 300) {
+            String corpo = new String(response.body(), java.nio.charset.StandardCharsets.UTF_8);
+            throw new Exception(!corpo.isBlank() ? corpo : "HTTP " + response.statusCode());
+        }
+        String nome = response.headers().firstValue("Content-Disposition")
+                .map(ApiClient::nomeDoArquivo)
+                .orElse(null);
+        return new Arquivo(response.body(), nome);
+    }
+
+    /** O filename="..." do Content-Disposition, ou null se não houver. */
+    static String nomeDoArquivo(String contentDisposition) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("filename=\"([^\"]+)\"")
+                .matcher(contentDisposition);
+        return m.find() ? m.group(1) : null;
+    }
+
     // Método genérico para DELETE (Excluir)
     public static void delete(String endpoint) throws Exception {
         HttpRequest request = requisicao(endpoint)

@@ -1,8 +1,10 @@
 package br.com.cana.view;
 
 import br.com.cana.model.Despesa;
+import br.com.cana.model.RelatorioDespesas;
 import br.com.cana.model.TipoDespesa;
 import br.com.cana.service.DespesaService;
+import br.com.cana.service.RelatorioService;
 import br.com.cana.util.DateUtil;
 import br.com.cana.util.MoedaUtil;
 
@@ -10,23 +12,23 @@ import javax.swing.*;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
-import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
-import java.util.stream.Collectors;
 
 /**
- * Pesquisa de despesas (mesmo padrão do DialogBuscaView de jogadores).
+ * Pesquisa de despesas e relatório de despesas (RF17, RF18, RF19).
  *
- * Filtros: mês/ano (abre no mês atual) e tipo. Abaixo da tabela, o total do que está filtrado.
+ * Filtros: período (mês, ano inteiro ou geral), mês/ano (abre no mês atual) e tipo.
+ * O período é o mês/ano civil da data da despesa (RN09). A API devolve em ordem cronológica
+ * (a mesma do Excel); a tela mostra da mais recente para a mais antiga.
+ * Abaixo da tabela, o total e o subtotal por tipo do que está filtrado, somados na API,
+ * e o "Exportar Excel" (no painelRelatorios) com os mesmos filtros.
  * Duplo clique ou "Abrir para editar" devolve a despesa para o FormDespesaView.
  *
- * Preparada para os relatórios de despesas (RF17-RF19: mensal, anual, por tipo e exportação),
- * que entram num próximo cartão: os botões vão no painel "painelRelatorios" do rodapé e podem
- * reaproveitar os filtros (getPeriodo / tipo selecionado) e a lista filtrada desta tela.
+ * Os dados vêm de GET /relatorios/despesas, que exige a chave de acesso (como o cadastro).
  */
 public class DialogBuscaDespesaView extends JDialog {
 
@@ -35,21 +37,34 @@ public class DialogBuscaDespesaView extends JDialog {
             "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro" };
     private static final String TODOS_OS_TIPOS = "Todos os tipos";
 
+    private static final String PERIODO_MES = "Mês";
+    private static final String PERIODO_ANO = "Ano inteiro";
+    private static final String PERIODO_GERAL = "Geral (tudo)";
+
+    // O subtotal mostra até 7 linhas sem rolar (são 7 tipos de despesa)
+    private static final int LINHAS_SUBTOTAL = 7;
+    private static final int LARGURA_SUBTOTAIS = 480;
+
+    private JComboBox<String> cbPeriodo;
     private JComboBox<String> cbMes;
     private JSpinner spAno;
     private JComboBox<Object> cbTipo;
     private JTable tabela;
     private DefaultTableModel modelo;
+    private JTable tabelaSubtotais;
+    private DefaultTableModel modeloSubtotais;
+    private JScrollPane scrollSubtotais;
     private JLabel lblTotal;
+    private JButton btnExportar;
 
-    private List<Despesa> despesasDoPeriodo = new ArrayList<>();
     private List<Despesa> listaFiltrada = new ArrayList<>();
     private Integer idSelecionado;
 
     public DialogBuscaDespesaView(Frame parent, List<TipoDespesa> tipos) {
         super(parent, "Pesquisa de Despesas", true);
-        // Um pouco maior que o de jogadores: 6 colunas, com valores em R$ que não podem ser cortados
-        setSize(900, 620);
+        // 6 colunas com valores em R$ que não podem ser cortados, mais o subtotal por tipo embaixo
+        setSize(920, 720);
+        setMinimumSize(new Dimension(860, 600));
         setLocationRelativeTo(parent);
         setLayout(new BorderLayout());
         UIManager.put("Button.focus", new Color(0, 0, 0, 0));
@@ -60,16 +75,22 @@ public class DialogBuscaDespesaView extends JDialog {
         add(criarTabela(), BorderLayout.CENTER);
         add(criarRodape(), BorderLayout.SOUTH);
 
-        // Fonte 12 em tudo; tabela com linhas de 24 px e cabeçalho em negrito; total em negrito
+        // Fonte 12 em tudo; tabelas com linhas de 24 px e cabeçalho em negrito; total em negrito
         EstiloDespesa.aplicar(getContentPane());
         EstiloDespesa.estilizarTabela(tabela);
+        EstiloDespesa.estilizarTabela(tabelaSubtotais);
         lblTotal.setFont(EstiloDespesa.FONTE_NEGRITO);
+        ajustarAlturaSubtotais();
 
         // Carrega o mês atual e só depois liga os eventos dos filtros
         carregarDespesas();
+        cbPeriodo.addActionListener(e -> {
+            habilitarFiltrosDoPeriodo();
+            carregarDespesas();
+        });
         cbMes.addActionListener(e -> carregarDespesas());
         spAno.addChangeListener(e -> carregarDespesas());
-        cbTipo.addActionListener(e -> filtrar());
+        cbTipo.addActionListener(e -> carregarDespesas());
     }
 
     private JPanel criarPainelFiltros(List<TipoDespesa> tipos) {
@@ -77,6 +98,9 @@ public class DialogBuscaDespesaView extends JDialog {
         painel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
         YearMonth atual = YearMonth.now(FUSO_BRASIL);
+
+        cbPeriodo = new JComboBox<>(new String[] { PERIODO_MES, PERIODO_ANO, PERIODO_GERAL });
+        cbPeriodo.setFocusable(false);
 
         cbMes = new JComboBox<>(MESES);
         cbMes.setFocusable(false);
@@ -95,15 +119,25 @@ public class DialogBuscaDespesaView extends JDialog {
             }
         }
 
-        painel.add(new JLabel("Mês:"));
+        painel.add(new TelaCaixaView.RotuloInteiro("Período:"));
+        painel.add(cbPeriodo);
+        painel.add(Box.createHorizontalStrut(8));
+        painel.add(new TelaCaixaView.RotuloInteiro("Mês:"));
         painel.add(cbMes);
         painel.add(Box.createHorizontalStrut(8));
-        painel.add(new JLabel("Ano:"));
+        painel.add(new TelaCaixaView.RotuloInteiro("Ano:"));
         painel.add(spAno);
         painel.add(Box.createHorizontalStrut(8));
-        painel.add(new JLabel("Tipo:"));
+        painel.add(new TelaCaixaView.RotuloInteiro("Tipo:"));
         painel.add(cbTipo);
         return painel;
+    }
+
+    /** O mês só vale no período "Mês"; o ano vale no "Mês" e no "Ano inteiro". */
+    private void habilitarFiltrosDoPeriodo() {
+        Object periodo = cbPeriodo.getSelectedItem();
+        cbMes.setEnabled(PERIODO_MES.equals(periodo));
+        spAno.setEnabled(!PERIODO_GERAL.equals(periodo));
     }
 
     private JScrollPane criarTabela() {
@@ -126,12 +160,12 @@ public class DialogBuscaDespesaView extends JDialog {
         }
 
         // Larguras pensadas para a fonte 12, com folga para "R$ 99.999.999,99"
-        fixarLargura(0, 100);  // Data
+        fixarLargura(tabela, 0, 100);  // Data
         tabela.getColumnModel().getColumn(1).setPreferredWidth(280); // Nome
         tabela.getColumnModel().getColumn(2).setPreferredWidth(170); // Tipo
-        fixarLargura(3, 70);   // Qtd
-        fixarLargura(4, 140);  // Valor unitário
-        fixarLargura(5, 140);  // Total
+        fixarLargura(tabela, 3, 70);   // Qtd
+        fixarLargura(tabela, 4, 140);  // Valor unitário
+        fixarLargura(tabela, 5, 140);  // Total
 
         // Duplo clique abre a despesa para editar
         tabela.addMouseListener(new java.awt.event.MouseAdapter() {
@@ -146,22 +180,49 @@ public class DialogBuscaDespesaView extends JDialog {
     }
 
     private JPanel criarRodape() {
-        JPanel rodape = new JPanel(new BorderLayout());
+        JPanel rodape = new JPanel(new BorderLayout(0, 8));
         rodape.setBorder(BorderFactory.createEmptyBorder(8, 10, 10, 10));
 
         // Total do que está filtrado, logo abaixo da tabela
-        lblTotal = new JLabel();
+        lblTotal = new TelaCaixaView.RotuloInteiro(" ");
         rodape.add(lblTotal, BorderLayout.NORTH);
 
-        JPanel barraAcoes = new JPanel(new BorderLayout());
-        barraAcoes.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
+        // Subtotal por tipo (RF18), do maior para o menor
+        modeloSubtotais = new DefaultTableModel(new Object[] { "Subtotal por tipo", "Despesas", "Subtotal" }, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        tabelaSubtotais = new JTable(modeloSubtotais);
+        tabelaSubtotais.setFocusable(false);
+        tabelaSubtotais.setRowSelectionAllowed(false);
+        tabelaSubtotais.getTableHeader().setReorderingAllowed(false);
+        tabelaSubtotais.setDefaultRenderer(Object.class, EstiloDespesa.celula(SwingConstants.LEFT));
+        DefaultTableCellRenderer direita = EstiloDespesa.celula(SwingConstants.RIGHT);
+        tabelaSubtotais.getColumnModel().getColumn(1).setCellRenderer(direita);
+        tabelaSubtotais.getColumnModel().getColumn(2).setCellRenderer(direita);
+        tabelaSubtotais.getColumnModel().getColumn(0).setPreferredWidth(LARGURA_SUBTOTAIS - 230);
+        fixarLargura(tabelaSubtotais, 1, 90);
+        fixarLargura(tabelaSubtotais, 2, 140);
+        scrollSubtotais = new JScrollPane(tabelaSubtotais);
 
-        // Espaço reservado para os relatórios (RF17-RF19), próximo cartão
+        // À esquerda, com largura própria: o subtotal é curto e não precisa da linha inteira
+        JPanel painelSubtotais = new JPanel(new BorderLayout());
+        painelSubtotais.add(scrollSubtotais, BorderLayout.WEST);
+        rodape.add(painelSubtotais, BorderLayout.CENTER);
+
+        JPanel barraAcoes = new JPanel(new BorderLayout());
+
+        // Relatórios (RF19): a exportação usa os mesmos filtros da tela
         JPanel painelRelatorios = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        btnExportar = new TelaCaixaView.BotaoInteiro("Exportar Excel");
+        btnExportar.setToolTipText("Salva a lista e o subtotal por tipo numa planilha do Excel (.xlsx)");
+        btnExportar.addActionListener(e -> exportar());
+        painelRelatorios.add(btnExportar);
         barraAcoes.add(painelRelatorios, BorderLayout.WEST);
 
-        JButton btnSelecionar = new JButton("Abrir para editar");
-        btnSelecionar.setFocusable(false);
+        JButton btnSelecionar = new TelaCaixaView.BotaoInteiro("Abrir para editar");
         btnSelecionar.addActionListener(e -> acaoSelecionar());
         barraAcoes.add(btnSelecionar, BorderLayout.EAST);
 
@@ -169,49 +230,62 @@ public class DialogBuscaDespesaView extends JDialog {
         return rodape;
     }
 
-    private void fixarLargura(int coluna, int largura) {
-        tabela.getColumnModel().getColumn(coluna).setPreferredWidth(largura);
-        tabela.getColumnModel().getColumn(coluna).setMinWidth(largura);
-        tabela.getColumnModel().getColumn(coluna).setMaxWidth(largura);
+    /** Altura do cabeçalho mais as 7 linhas do subtotal, já com a fonte e a altura de linha finais. */
+    private void ajustarAlturaSubtotais() {
+        Insets bordas = scrollSubtotais.getInsets();
+        int altura = tabelaSubtotais.getTableHeader().getPreferredSize().height
+                + LINHAS_SUBTOTAL * tabelaSubtotais.getRowHeight() + bordas.top + bordas.bottom + 2;
+        scrollSubtotais.setPreferredSize(new Dimension(LARGURA_SUBTOTAIS, altura));
     }
 
-    /** Primeiro e último dia do mês/ano escolhidos. */
-    private LocalDate[] getPeriodo() {
-        YearMonth ym = YearMonth.of(((Number) spAno.getValue()).intValue(), cbMes.getSelectedIndex() + 1);
-        return new LocalDate[] { ym.atDay(1), ym.atEndOfMonth() };
+    private static void fixarLargura(JTable t, int coluna, int largura) {
+        t.getColumnModel().getColumn(coluna).setPreferredWidth(largura);
+        t.getColumnModel().getColumn(coluna).setMinWidth(largura);
+        t.getColumnModel().getColumn(coluna).setMaxWidth(largura);
     }
 
+    // --- Filtros escolhidos ---
+
+    /** Ano do filtro, ou null no período "Geral". */
+    private Integer anoFiltro() {
+        return PERIODO_GERAL.equals(cbPeriodo.getSelectedItem()) ? null : ((Number) spAno.getValue()).intValue();
+    }
+
+    /** Mês do filtro (1 a 12), ou null nos períodos "Ano inteiro" e "Geral". */
+    private Integer mesFiltro() {
+        return PERIODO_MES.equals(cbPeriodo.getSelectedItem()) ? cbMes.getSelectedIndex() + 1 : null;
+    }
+
+    /** Valor do tipo escolhido (ex.: MANUTENCAO_CAMPO), ou null para todos. */
+    private String tipoFiltro() {
+        return cbTipo.getSelectedItem() instanceof TipoDespesa t ? t.getValor() : null;
+    }
+
+    // --- Dados ---
+
+    /** Lista, subtotais e total vêm juntos da API, com os filtros da tela (inclusive o tipo). */
     private void carregarDespesas() {
-        LocalDate[] periodo = getPeriodo();
+        RelatorioDespesas r = null;
         try {
             setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-            despesasDoPeriodo = DespesaService.listar(periodo[0], periodo[1]);
+            r = RelatorioService.despesas(anoFiltro(), mesFiltro(), tipoFiltro());
         } catch (Exception ex) {
-            despesasDoPeriodo = new ArrayList<>();
             EstiloDespesa.mensagem(this, "Erro ao carregar as despesas da API: "
                     + DespesaService.mensagemDeErro(ex), "Erro de Conexão", JOptionPane.ERROR_MESSAGE);
         } finally {
             setCursor(Cursor.getDefaultCursor());
         }
-        filtrar();
+        mostrar(r);
     }
 
-    /** O filtro de tipo é aplicado aqui, sobre as despesas do mês já carregadas. */
-    private void filtrar() {
-        Object tipo = cbTipo.getSelectedItem();
-        if (tipo instanceof TipoDespesa t) {
-            listaFiltrada = despesasDoPeriodo.stream()
-                    .filter(d -> t.getValor().equals(d.getTipo()))
-                    .collect(Collectors.toList());
-        } else {
-            listaFiltrada = new ArrayList<>(despesasDoPeriodo);
-        }
-        atualizarTabela();
-    }
-
-    private void atualizarTabela() {
+    private void mostrar(RelatorioDespesas r) {
         modelo.setRowCount(0);
-        BigDecimal soma = BigDecimal.ZERO;
+        modeloSubtotais.setRowCount(0);
+        // Na tela, da mais recente para a mais antiga (a API e o Excel ficam em ordem cronológica)
+        listaFiltrada = r != null ? new ArrayList<>(r.getDespesas()) : new ArrayList<>();
+        Collections.reverse(listaFiltrada);
+        btnExportar.setEnabled(r != null);
+
         for (Despesa d : listaFiltrada) {
             modelo.addRow(new Object[] {
                     DateUtil.paraUsuario(d.getData()),
@@ -221,13 +295,27 @@ public class DialogBuscaDespesaView extends JDialog {
                     MoedaUtil.formatar(d.getValorUnitario()),
                     MoedaUtil.formatar(d.getTotal())
             });
-            if (d.getTotal() != null) {
-                soma = soma.add(d.getTotal());
-            }
         }
-        int n = listaFiltrada.size();
+        if (r == null) {
+            lblTotal.setText(" ");
+            return;
+        }
+        for (RelatorioDespesas.Subtotal s : r.getSubtotais()) {
+            modeloSubtotais.addRow(new Object[] { s.getTipoRotulo(), s.getQuantidade(),
+                    MoedaUtil.formatar(s.getTotal()) });
+        }
+
+        long n = r.getQuantidade();
         String qtd = n == 0 ? "Nenhuma despesa" : n == 1 ? "1 despesa" : n + " despesas";
-        lblTotal.setText("Total do filtro: " + MoedaUtil.formatar(soma) + "   (" + qtd + ")");
+        String periodo = r.getDescricao() + (r.getTipoRotulo() != null ? " — " + r.getTipoRotulo() : "");
+        lblTotal.setText("Total (" + periodo + "): " + MoedaUtil.formatar(r.getTotal()) + "   (" + qtd + ")");
+    }
+
+    private void exportar() {
+        Integer ano = anoFiltro();
+        Integer mes = mesFiltro();
+        ExportadorExcel.exportar(this, RelatorioService.urlExcelDespesas(ano, mes, tipoFiltro()),
+                RelatorioService.nomeExcelDespesas(ano, mes));
     }
 
     private void acaoSelecionar() {

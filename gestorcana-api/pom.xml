@@ -54,6 +54,13 @@
             <version>2.10.1</version>
         </dependency>
 
+        <!-- Apache POI: exportação dos relatórios para Excel (.xlsx) -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.3.0</version>
+        </dependency>
+
         <!-- Bateria de Testes (MockMvc, JUnit, Spring Test) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

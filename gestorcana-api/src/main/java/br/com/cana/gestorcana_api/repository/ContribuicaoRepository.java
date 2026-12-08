@@ -109,4 +109,41 @@ public interface ContribuicaoRepository extends JpaRepository<Contribuicao, Inte
             + "GROUP BY c.situacao")
     List<Object[]> contarSituacoesDoMesExceto(@Param("ano") Integer ano, @Param("mes") Integer mes,
                                               @Param("idsIsentos") Collection<Integer> idsIsentos);
+
+    // --- Inadimplentes (relatório e, no futuro, a cobrança pelo WhatsApp, RF23) ---
+
+    /**
+     * Dívidas vencidas do ano, mês a mês, numa consulta só. Uma linha por mês em aberto:
+     * [jogador_id, apelido, nome, telefone, mes, mensalidade, desconto, devido, total_jogador, total_geral].
+     *
+     * É dívida o mês PENDENTE com valor devido (mensalidade - desconto) maior que zero (RN20/RN21),
+     * de janeiro até ateMes (o chamador garante que ateMes já venceu, RN18). D.M, pago e desconto
+     * de 100% ficam de fora. Mesmo critério de "ativo" das pendências da virada; os isentos
+     * (goleiros e avulsos) vêm de RegraJogador.idsIsentosMensalidade.
+     *
+     * As somas (por jogador e geral) são feitas no banco (RNF02), com funções de janela.
+     * Ordem: maior total devido primeiro; no empate, pelo apelido (ou o nome, se não houver); depois o mês.
+     */
+    default List<Object[]> listarDividasVencidas(int ano, int ateMes, Collection<Integer> idsIsentos) {
+        // NOT IN com lista vazia não é SQL válido: -1 nunca é id de jogador.
+        List<Integer> ids = new ArrayList<>(idsIsentos == null ? List.of() : idsIsentos);
+        ids.add(-1);
+        return listarDividasVencidasExceto(ano, ateMes, ids);
+    }
+
+    @Query(value = "SELECT j.id, j.apelido, j.nome, j.telefone, c.mes, c.mensalidade, c.desconto, "
+            + "(c.mensalidade - c.desconto) AS devido, "
+            + "SUM(c.mensalidade - c.desconto) OVER (PARTITION BY j.id) AS total_jogador, "
+            + "SUM(c.mensalidade - c.desconto) OVER () AS total_geral "
+            + "FROM public.contribuicao c "
+            + "JOIN public.jogador j ON j.id = c.jogador_id "
+            + "WHERE c.ano = :ano AND c.mes BETWEEN 1 AND :ateMes "
+            + "AND c.situacao = 'PENDENTE' "
+            + "AND (c.mensalidade - c.desconto) > 0 "
+            + "AND (j.ativo IS NULL OR j.ativo = true) "
+            + "AND j.id NOT IN (:idsIsentos) "
+            + "ORDER BY total_jogador DESC, LOWER(COALESCE(NULLIF(TRIM(j.apelido), ''), j.nome)), j.id, c.mes",
+            nativeQuery = true)
+    List<Object[]> listarDividasVencidasExceto(@Param("ano") int ano, @Param("ateMes") int ateMes,
+                                               @Param("idsIsentos") Collection<Integer> idsIsentos);
 }

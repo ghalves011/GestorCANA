@@ -5,6 +5,7 @@ import br.com.cana.gestorcana_api.dto.ResumoCaixaDTO;
 import br.com.cana.gestorcana_api.dto.SaldoCaixaDTO;
 import br.com.cana.gestorcana_api.exception.ValidacaoException;
 import br.com.cana.gestorcana_api.service.CaixaService;
+import br.com.cana.gestorcana_api.service.ExportacaoExcelService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.*;
@@ -13,7 +14,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import java.util.Map;
 
 /**
- * Caixa da associação (RF20, RF21, RF31).
+ * Caixa da associação (RF20, RF21, RF31) e a exportação do resumo do ano para Excel (RF19).
  * TODAS as rotas, inclusive os GET, exigem a chave X-API-KEY: o saldo é informação
  * da diretoria (ver ApiKeyFilter).
  *
@@ -25,9 +26,11 @@ import java.util.Map;
 public class CaixaController {
 
     private final CaixaService service;
+    private final ExportacaoExcelService excelService;
 
-    public CaixaController(CaixaService service) {
+    public CaixaController(CaixaService service, ExportacaoExcelService excelService) {
         this.service = service;
+        this.excelService = excelService;
     }
 
     /** Saldo acumulado desde o início (RF20). */
@@ -40,6 +43,13 @@ public class CaixaController {
     @GetMapping("/resumo")
     public ResumoCaixaDTO resumo(@RequestParam int ano) {
         return service.resumo(ano);
+    }
+
+    /** O resumo do ano em Excel (.xlsx): Caixa_2026.xlsx. */
+    @GetMapping("/resumo/excel")
+    public ResponseEntity<byte[]> resumoExcel(@RequestParam int ano) {
+        ResumoCaixaDTO resumo = service.resumo(ano);
+        return RespostaPlanilha.de(excelService.caixa(resumo), "Caixa_" + ano + ".xlsx");
     }
 
     /** Texto da prestação de contas de um mês já finalizado (RF31). 400 para o mês atual e os futuros. */

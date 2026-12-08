@@ -178,6 +178,32 @@ class ApiKeyFilterTest {
     }
 
     @Test
+    @DisplayName("Relatórios e exportações para Excel exigem a chave, inclusive nos GET")
+    void rotasDeRelatorioProtegidas() throws Exception {
+        String[][] protegidas = {
+                {"GET", "/relatorios/despesas"}, {"GET", "/relatorios/despesas/excel"},
+                {"GET", "/relatorios/inadimplentes"}, {"GET", "/relatorios/inadimplentes/excel"},
+                {"GET", "/relatorios"}, {"GET", "//relatorios//inadimplentes/"},
+                {"GET", "/caixa/resumo/excel"},
+        };
+        for (String[] r : protegidas) {
+            MockFilterChain chain = new MockFilterChain();
+            assertBarrado(executar(filtro, new MockHttpServletRequest(r[0], r[1]), chain), chain);
+        }
+
+        MockHttpServletRequest comChave = new MockHttpServletRequest("GET", "/relatorios/inadimplentes/excel");
+        comChave.addHeader(ApiKeyFilter.CABECALHO, CHAVE_TESTE);
+        MockFilterChain chainComChave = new MockFilterChain();
+        executar(filtro, comChave, chainComChave);
+        assertNotNull(chainComChave.getRequest(), "com a chave certa deveria passar");
+
+        // A pesquisa de despesas (GET /despesas) continua aberta
+        MockFilterChain chainDespesas = new MockFilterChain();
+        executar(filtro, new MockHttpServletRequest("GET", "/despesas"), chainDespesas);
+        assertNotNull(chainDespesas.getRequest());
+    }
+
+    @Test
     @DisplayName("Chave não configurada → 401 nas rotas protegidas (falha fechada)")
     void semChaveConfigurada() throws Exception {
         ApiKeyFilter semChave = new ApiKeyFilter("");

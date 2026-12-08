@@ -55,7 +55,7 @@ public class ContribuicaoView extends JFrame {
     private static final int MARGEM_DIR_JOGADOR = 6;
 
     private JTextField txtBusca, txtAno, txtValor;
-    private JButton btnGerar;
+    private JButton btnGerar, btnInadimplentes;
     private JRadioButton rbApelido, rbNome;
     private JTable table;
     private DefaultTableModel model;
@@ -167,6 +167,17 @@ public class ContribuicaoView extends JFrame {
         fonteNoTamanhoDaTabela(btnGerar);
         btnGerar.setPreferredSize(new Dimension(150, ALTURA_CAMPO));
         pnlAcoes.add(btnGerar);
+
+        // Relatório de quem deve, quais meses e quanto (DialogInadimplentesView)
+        btnInadimplentes = new JButton("Inadimplentes");
+        fonteNoTamanhoDaTabela(btnInadimplentes);
+        btnInadimplentes.setFocusable(false);
+        btnInadimplentes.setToolTipText("Quem deve, quais meses e quanto (só meses já vencidos)");
+        // Largura do texto inteiro, com folga para a escala de tela do Windows (nunca menos que o Gerar Lote)
+        int larguraInadimplentes = TelaCaixaView.tamanhoComFolga(btnInadimplentes, btnInadimplentes.getText(),
+                btnInadimplentes.getPreferredSize()).width;
+        btnInadimplentes.setPreferredSize(new Dimension(Math.max(150, larguraInadimplentes), ALTURA_CAMPO));
+        pnlAcoes.add(btnInadimplentes);
 
         gbc.gridy = 1;
         gbc.gridx = 3;
@@ -511,6 +522,7 @@ public class ContribuicaoView extends JFrame {
         });
 
         btnGerar.addActionListener(e -> acionarGeracaoLote());
+        btnInadimplentes.addActionListener(e -> new DialogInadimplentesView(this).setVisible(true));
     }
 
     private void carregarDadosContribuicao() {

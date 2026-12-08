@@ -78,6 +78,30 @@ final class EstiloDespesa {
     }
 
     /**
+     * Mensagem com botões próprios (ex.: "Abrir arquivo" e "Fechar").
+     * Devolve o índice do botão escolhido, ou -1 se a janela foi fechada no X.
+     * Os botões medem o texto inteiro (BotaoInteiro), para não cortar com a escala de tela.
+     */
+    static int escolher(Component pai, String texto, String titulo, int tipo, String... opcoes) {
+        JButton[] botoes = new JButton[opcoes.length];
+        for (int i = 0; i < opcoes.length; i++) {
+            botoes[i] = new TelaCaixaView.BotaoInteiro(opcoes[i]);
+        }
+        JOptionPane painel = new JOptionPane(texto(texto), tipo, JOptionPane.DEFAULT_OPTION, null, botoes, botoes[0]);
+        for (JButton b : botoes) {
+            b.addActionListener(e -> painel.setValue(b));
+        }
+        mostrar(painel, pai, titulo);
+        Object escolha = painel.getValue();
+        for (int i = 0; i < botoes.length; i++) {
+            if (botoes[i] == escolha) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
      * O texto da mensagem já como componente, uma linha por JLabel com a fonte 12.
      * Passando a String direto, o JOptionPane media o texto com a fonte padrão e
      * cortava o fim das linhas mais longas.

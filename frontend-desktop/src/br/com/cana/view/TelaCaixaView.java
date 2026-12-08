@@ -4,6 +4,7 @@ import br.com.cana.model.ResumoCaixa;
 import br.com.cana.model.SaldoCaixa;
 import br.com.cana.service.CaixaService;
 import br.com.cana.service.DespesaService;
+import br.com.cana.service.RelatorioService;
 import br.com.cana.util.ImagemUtil;
 import br.com.cana.util.MoedaUtil;
 
@@ -22,7 +23,7 @@ import java.time.ZoneId;
  * - No meio, o resumo do ano escolhido: entradas pelo mês de referência da mensalidade (não pela
  *   data do pagamento), saídas pela data da despesa, saldo do mês e saldo acumulado, mais a
  *   linha de total do ano.
- * - Embaixo, o botão "Prestação de contas" (DialogPrestacaoContasView).
+ * - Embaixo, "Exportar Excel" (o resumo do ano em .xlsx) e "Prestação de contas" (DialogPrestacaoContasView).
  *
  * Todas as contas são feitas na API (somas no banco); a tela só mostra.
  * Todas as rotas do caixa exigem a chave de acesso (ApiClient já envia).
@@ -148,6 +149,15 @@ public class TelaCaixaView extends JFrame {
         JButton btnPrestacao = new BotaoInteiro("Prestação de contas");
         btnPrestacao.setToolTipText("Gera o texto do mês para o tesoureiro mandar no WhatsApp");
         btnPrestacao.addActionListener(e -> new DialogPrestacaoContasView(this).setVisible(true));
+
+        // O resumo do ano escolhido em .xlsx (RF19), montado na API
+        JButton btnExportar = new BotaoInteiro("Exportar Excel");
+        btnExportar.setToolTipText("Salva o resumo do ano escolhido numa planilha do Excel (.xlsx)");
+        btnExportar.addActionListener(e -> {
+            int ano = ((Number) spAno.getValue()).intValue();
+            ExportadorExcel.exportar(this, RelatorioService.urlExcelCaixa(ano), RelatorioService.nomeExcelCaixa(ano));
+        });
+        rodape.add(btnExportar);
         rodape.add(btnPrestacao);
         return rodape;
     }

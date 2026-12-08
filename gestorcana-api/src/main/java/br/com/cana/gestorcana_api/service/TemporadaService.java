@@ -9,6 +9,7 @@ import br.com.cana.gestorcana_api.repository.JogadorRepository;
 import br.com.cana.gestorcana_api.repository.PartidaRepository;
 import br.com.cana.gestorcana_api.repository.TemporadaRepository;
 import br.com.cana.gestorcana_api.util.RegraJogador;
+import br.com.cana.gestorcana_api.util.VencimentoUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,9 +28,6 @@ import java.util.Optional;
 public class TemporadaService {
 
     private static final Logger log = LoggerFactory.getLogger(TemporadaService.class);
-
-    // A mensalidade vence no dia 10 (RN18)
-    private static final int DIA_VENCIMENTO = 10;
 
     private static final ZoneId FUSO_BRASIL = ZoneId.of("America/Sao_Paulo");
 
@@ -207,16 +205,10 @@ public class TemporadaService {
     }
 
     /**
-     * Último mês já vencido do ano (0 = nenhum). O mês atual só vence a partir do dia 11.
+     * Último mês já vencido do ano (0 = nenhum). O mês atual só vence a partir do dia 11 (RN18).
      */
     static int ultimoMesVencido(int ano, LocalDate hoje) {
-        if (ano < hoje.getYear()) {
-            return 12;
-        }
-        if (ano > hoje.getYear()) {
-            return 0;
-        }
-        return hoje.getDayOfMonth() > DIA_VENCIMENTO ? hoje.getMonthValue() : hoje.getMonthValue() - 1;
+        return VencimentoUtil.ultimoMesVencido(ano, hoje);
     }
 
     private int anoCorrente() {

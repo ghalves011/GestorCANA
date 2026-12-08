@@ -1,6 +1,7 @@
 package br.com.cana.gestorcana_api.repository;
 
 import br.com.cana.gestorcana_api.entity.Despesa;
+import br.com.cana.gestorcana_api.entity.TipoDespesa;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -8,6 +9,7 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 
 @Repository
@@ -41,4 +43,25 @@ public interface DespesaRepository extends JpaRepository<Despesa, Integer> {
             + "WHERE d.data >= make_date(:ano, 1, 1) AND d.data < make_date(:ano + 1, 1, 1) "
             + "GROUP BY 1", nativeQuery = true)
     List<Object[]> somarTotalPorMes(@Param("ano") int ano);
+
+    // --- Relatório de despesas (RF17-RF19): período fechado [inicio, fim] e tipos (um só ou todos) ---
+    // Somas no banco (RNF02). O "todos os tipos" é a lista inteira do enum, para não depender de
+    // parâmetro nulo no SQL.
+
+    /** As despesas do relatório, em ordem de data (a mais antiga primeiro). */
+    List<Despesa> findByDataBetweenAndTipoInOrderByDataAscIdAsc(LocalDate inicio, LocalDate fim,
+                                                                 Collection<TipoDespesa> tipos);
+
+    /** Total geral do relatório: a soma das mesmas despesas listadas acima. */
+    @Query("SELECT COALESCE(SUM(d.quantidade * d.valorUnitario), 0) FROM Despesa d "
+            + "WHERE d.data BETWEEN :inicio AND :fim AND d.tipo IN :tipos")
+    BigDecimal somarTotalEntrePorTipos(@Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim,
+                                       @Param("tipos") Collection<TipoDespesa> tipos);
+
+    /** Subtotal por tipo (RF18): linhas [tipo, quantidade de despesas, soma]. Tipos sem despesa não aparecem. */
+    @Query("SELECT d.tipo, COUNT(d), SUM(d.quantidade * d.valorUnitario) FROM Despesa d "
+            + "WHERE d.data BETWEEN :inicio AND :fim AND d.tipo IN :tipos "
+            + "GROUP BY d.tipo")
+    List<Object[]> somarPorTipoEntre(@Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim,
+                                     @Param("tipos") Collection<TipoDespesa> tipos);
 }
