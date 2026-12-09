@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 
@@ -236,6 +237,99 @@ class InadimplenciaIntegracaoTest {
         assertEquals(List.of(10, 11), dividas.get(0).meses().stream().map(MesDevidoDTO::mes).toList());
 
         assertTrue(s.listarDividasVencidas(ANO + 1, 12).isEmpty());
+    }
+
+    // --- Mês cobrável: a partir da admissão (bug do Alexsandro) ---
+
+    private static final String HOJE = ANO + "-12-09T10:00:00"; // último mês vencido: novembro
+
+    /** Admitido na data informada, com o lote antigo: janeiro a dezembro PENDENTE. */
+    private Jogador comLoteAntigo(String apelido, LocalDate admissao) {
+        Jogador j = jogador(apelido + " Admissao", apelido, "Lateral", true);
+        j.setDataAdmissao(admissao);
+        jogadorRepository.saveAndFlush(j);
+        for (int mes = 1; mes <= 12; mes++) {
+            contribuicao(j, mes, SituacaoContribuicao.PENDENTE, "0");
+        }
+        return j;
+    }
+
+    /** Confere os meses e o total do jogador; meses null = fora da lista. */
+    private void conferir(String passo, Jogador j, String meses, String total) {
+        contribuicaoRepository.flush();
+        RelatorioInadimplentesDTO r = servicoEm(HOJE).relatorio(null, null);
+        List<InadimplenteDTO> dele = r.inadimplentes().stream()
+                .filter(i -> i.jogadorId().equals(j.getId())).toList();
+        if (meses == null) {
+            assertTrue(dele.isEmpty(), passo + ": não deveria estar na lista, mas veio " + dele);
+            return;
+        }
+        assertEquals(1, dele.size(), passo + ": deveria estar na lista");
+        assertEquals(meses, dele.get(0).mesesAbreviados(), passo);
+        assertEquals(meses.split(", ").length, dele.get(0).quantidadeMeses(), passo);
+        assertEquals(new BigDecimal(total), dele.get(0).totalDevido(), passo);
+        assertEquals(new BigDecimal(total), dele.get(0).meses().stream().map(MesDevidoDTO::valorDevido)
+                .reduce(BigDecimal.ZERO, BigDecimal::add), passo + ": o total é a soma dos meses mostrados");
+    }
+
+    @Test
+    @DisplayName("Alexsandro: admitido em 01/09 com lote de jan a dez; paga e estorna (passos 1 a 5)")
+    void casoAlexsandro() {
+        Jogador alex = comLoteAntigo("Alexsandro", LocalDate.of(ANO, 9, 1));
+        // Pagamento e estorno pelo serviço de verdade, o mesmo das telas
+        ContribuicaoService contribuicoes = new ContribuicaoService(contribuicaoRepository, jogadorRepository);
+        int id = alex.getId();
+
+        conferir("passo 1", alex, "Set, Out, Nov", "150.00");
+
+        for (int mes = 9; mes <= 11; mes++) {
+            contribuicoes.registrarPagamento(id, mes, ANO);
+        }
+        conferir("passo 2 (paga set, out e nov)", alex, null, null);
+
+        contribuicoes.excluirPagamento(id, 10, ANO);
+        contribuicoes.excluirPagamento(id, 11, ANO);
+        conferir("passo 3 (estorna out e nov)", alex, "Out, Nov", "100.00");
+        Contribuicao out = contribuicaoRepository.findByJogadorIdAndMesAndAno(id, 10, ANO).orElseThrow();
+        assertEquals(SituacaoContribuicao.PENDENTE, out.getSituacao());
+        assertEquals(0, out.getPago());
+        assertNull(out.getDataPagamento());
+        assertEquals(new BigDecimal("50.00"), out.getValorDevido());
+
+        contribuicoes.excluirPagamento(id, 9, ANO);
+        conferir("passo 4 (estorna set)", alex, "Set, Out, Nov", "150.00");
+
+        contribuicoes.registrarPagamento(id, 9, ANO);
+        conferir("passo 5 (paga set de novo)", alex, "Out, Nov", "100.00");
+
+        // Nada foi apagado: janeiro a agosto continuam no banco, PENDENTE
+        List<Contribuicao> todas = contribuicaoRepository.findByJogadorIdAndAno(id, ANO);
+        assertEquals(12, todas.size());
+        assertEquals(8, todas.stream().filter(c -> c.getMes() < 9)
+                .filter(c -> c.getSituacao() == SituacaoContribuicao.PENDENTE).count());
+    }
+
+    @Test
+    @DisplayName("Admissão: ano anterior ou sem data cobra de janeiro; no fim do mês cobra o mês; futura não cobra")
+    void mesCobravelPelaAdmissao() {
+        String janANov = "Jan, Fev, Mar, Abr, Mai, Jun, Jul, Ago, Set, Out, Nov";
+        conferir("ano anterior", comLoteAntigo("Antigo", LocalDate.of(ANO - 1, 9, 1)), janANov, "550.00");
+        conferir("sem data", comLoteAntigo("SemData", null), janANov, "550.00");
+        conferir("último dia de outubro", comLoteAntigo("FimMes", LocalDate.of(ANO, 10, 31)), "Out, Nov", "100.00");
+        conferir("dezembro (não vencido)", comLoteAntigo("Dezembro", LocalDate.of(ANO, 12, 1)), null, null);
+        conferir("ano seguinte", comLoteAntigo("Futuro", LocalDate.of(ANO + 1, 1, 1)), null, null);
+    }
+
+    @Test
+    @DisplayName("Cobrança (RF23) e total geral: meses anteriores à admissão também ficam de fora")
+    void baseDaCobrancaRespeitaAdmissao() {
+        comLoteAntigo("Alexsandro", LocalDate.of(ANO, 9, 1));
+        InadimplenciaService s = servicoEm(HOJE);
+
+        List<InadimplenteDTO> dividas = s.listarDividasVencidas(ANO, 12);
+        assertEquals(List.of(9, 10, 11), dividas.get(0).meses().stream().map(MesDevidoDTO::mes).toList());
+        assertEquals(new BigDecimal("150.00"), s.relatorio(null, null).totalDevido());
+        assertTrue(s.listarDividasVencidas(ANO, 8).isEmpty(), "até agosto ele não deve nada");
     }
 
     @Test

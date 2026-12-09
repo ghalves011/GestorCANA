@@ -30,8 +30,10 @@ import java.util.stream.Collectors;
  * Inadimplência: quem deve, quais meses e quanto.
  *
  * É dívida o mês PENDENTE com valor devido maior que zero e já vencido (RN18: vence no dia 10,
- * no fuso de São Paulo). D.M e desconto de 100% não são dívida. Goleiros, avulsos (RegraJogador)
- * e jogadores inativos ficam de fora, com o mesmo critério das pendências da virada.
+ * no fuso de São Paulo), a partir da admissão do jogador (MesCobravel). D.M e desconto de 100%
+ * não são dívida. O jogador entra na lista se tiver pelo menos um desses meses; os meses mostrados
+ * e o total são exatamente eles. Goleiros, avulsos (RegraJogador) e jogadores inativos ficam
+ * de fora, com o mesmo critério das pendências da virada.
  *
  * listarDividasVencidas é a consulta reaproveitável: o relatório usa agora e a cobrança pelo
  * WhatsApp (RF23) vai usar depois, com o detalhamento mês a mês.

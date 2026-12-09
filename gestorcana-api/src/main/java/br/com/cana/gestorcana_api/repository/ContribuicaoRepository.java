@@ -2,6 +2,7 @@ package br.com.cana.gestorcana_api.repository;
 
 import br.com.cana.gestorcana_api.entity.Contribuicao;
 import br.com.cana.gestorcana_api.entity.SituacaoContribuicao;
+import br.com.cana.gestorcana_api.util.MesCobravel;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -37,7 +38,8 @@ public interface ContribuicaoRepository extends JpaRepository<Contribuicao, Inte
 
     /**
      * Pendências já vencidas (meses até ultimoMesVencido) de jogadores ativos.
-     * Só é dívida o mês PENDENTE com valor devido (mensalidade - desconto) maior que zero (RN20/RN21).
+     * Só é dívida o mês PENDENTE com valor devido (mensalidade - desconto) maior que zero (RN20/RN21)
+     * e a partir da admissão do jogador (MesCobravel).
      * Os isentos (goleiros e avulsos) vêm de RegraJogador.idsIsentosMensalidade, a mesma regra do podeJogar.
      * "ativo" nulo conta como ativo, igual ao resto do sistema.
      */
@@ -52,7 +54,8 @@ public interface ContribuicaoRepository extends JpaRepository<Contribuicao, Inte
             + "AND c.situacao = br.com.cana.gestorcana_api.entity.SituacaoContribuicao.PENDENTE "
             + "AND (c.mensalidade - c.desconto) > 0 "
             + "AND c.jogadorId NOT IN :idsIsentos "
-            + "AND c.jogadorId IN (SELECT j.id FROM Jogador j WHERE (j.ativo IS NULL OR j.ativo = true))")
+            + "AND c.jogadorId IN (SELECT j.id FROM Jogador j WHERE (j.ativo IS NULL OR j.ativo = true) "
+            + "AND " + MesCobravel.CONDICAO_SQL + ")")
     long contarPendentesVencidasExceto(@Param("ano") Integer ano, @Param("ultimoMesVencido") Integer ultimoMesVencido,
                                        @Param("idsIsentos") Collection<Integer> idsIsentos);
 
@@ -94,6 +97,7 @@ public interface ContribuicaoRepository extends JpaRepository<Contribuicao, Inte
     /**
      * Contagem por situação das contribuições de um mês de referência (prestação de contas, RN22),
      * só de jogadores ativos e sem os isentos (goleiros e avulsos, RN23).
+     * Um mês anterior à admissão do jogador (MesCobravel) não conta em nenhuma situação.
      * Mesmo critério de "ativo" das pendências do resumo da virada. Linhas [situacao, quantidade].
      */
     default List<Object[]> contarSituacoesDoMes(Integer ano, Integer mes, Collection<Integer> idsIsentos) {
@@ -105,7 +109,8 @@ public interface ContribuicaoRepository extends JpaRepository<Contribuicao, Inte
 
     @Query("SELECT c.situacao, COUNT(c) FROM Contribuicao c WHERE c.ano = :ano AND c.mes = :mes "
             + "AND c.jogadorId NOT IN :idsIsentos "
-            + "AND c.jogadorId IN (SELECT j.id FROM Jogador j WHERE (j.ativo IS NULL OR j.ativo = true)) "
+            + "AND c.jogadorId IN (SELECT j.id FROM Jogador j WHERE (j.ativo IS NULL OR j.ativo = true) "
+            + "AND " + MesCobravel.CONDICAO_SQL + ") "
             + "GROUP BY c.situacao")
     List<Object[]> contarSituacoesDoMesExceto(@Param("ano") Integer ano, @Param("mes") Integer mes,
                                               @Param("idsIsentos") Collection<Integer> idsIsentos);
@@ -118,8 +123,10 @@ public interface ContribuicaoRepository extends JpaRepository<Contribuicao, Inte
      *
      * É dívida o mês PENDENTE com valor devido (mensalidade - desconto) maior que zero (RN20/RN21),
      * de janeiro até ateMes (o chamador garante que ateMes já venceu, RN18). D.M, pago e desconto
-     * de 100% ficam de fora. Mesmo critério de "ativo" das pendências da virada; os isentos
-     * (goleiros e avulsos) vêm de RegraJogador.idsIsentosMensalidade.
+     * de 100% ficam de fora, assim como os meses anteriores à admissão do jogador (MesCobravel).
+     * O jogador aparece se tiver pelo menos um desses meses, e o total soma exatamente eles.
+     * Mesmo critério de "ativo" das pendências da virada; os isentos (goleiros e avulsos) vêm de
+     * RegraJogador.idsIsentosMensalidade.
      *
      * As somas (por jogador e geral) são feitas no banco (RNF02), com funções de janela.
      * Ordem: maior total devido primeiro; no empate, pelo apelido (ou o nome, se não houver); depois o mês.
@@ -141,6 +148,7 @@ public interface ContribuicaoRepository extends JpaRepository<Contribuicao, Inte
             + "AND c.situacao = 'PENDENTE' "
             + "AND (c.mensalidade - c.desconto) > 0 "
             + "AND (j.ativo IS NULL OR j.ativo = true) "
+            + "AND " + MesCobravel.CONDICAO_SQL + " "
             + "AND j.id NOT IN (:idsIsentos) "
             + "ORDER BY total_jogador DESC, LOWER(COALESCE(NULLIF(TRIM(j.apelido), ''), j.nome)), j.id, c.mes",
             nativeQuery = true)

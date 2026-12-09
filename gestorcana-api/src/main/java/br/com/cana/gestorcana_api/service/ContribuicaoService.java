@@ -10,6 +10,7 @@ import br.com.cana.gestorcana_api.exception.RegraNegocioException;
 import br.com.cana.gestorcana_api.exception.ValidacaoException;
 import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
+import br.com.cana.gestorcana_api.util.MesCobravel;
 import br.com.cana.gestorcana_api.util.RegraJogador;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -179,16 +180,10 @@ public class ContribuicaoService {
      * Primeiro mês do lote do ano para quem entrou na data informada (RF30):
      * data em ano anterior = janeiro; no próprio ano = o mês dela; em ano futuro = 13,
      * ou seja, nada a gerar. A admissão é obrigatória no cadastro; sem data (cadastros
-     * antigos) vale janeiro, como no podeJogar.
+     * antigos) vale janeiro. É a regra do mês cobrável (MesCobravel).
      */
     public static int mesInicialDoLote(int ano, LocalDate data) {
-        if (data == null || data.getYear() < ano) {
-            return 1;
-        }
-        if (data.getYear() > ano) {
-            return 13;
-        }
-        return data.getMonthValue();
+        return MesCobravel.primeiroMes(ano, data);
     }
 
     /**
@@ -236,10 +231,8 @@ public class ContribuicaoService {
             int mesAtual = hoje.getMonthValue();
             int anoAtual = hoje.getYear();
 
-            // Identifica o mês de admissão (se entrou no ano passado, a cobrança começa
-            // em 1)
-            java.time.LocalDate admissao = j.getDataAdmissao();
-            int mesAdmissao = (admissao != null && admissao.getYear() == anoAtual) ? admissao.getMonthValue() : 1;
+            // Só meses cobráveis contam: a partir da admissão do jogador (MesCobravel)
+            int primeiroMesCobravel = MesCobravel.primeiroMes(anoAtual, j.getDataAdmissao());
 
             // O jogador tem até o dia 10 de cada mês pra pagar: até lá, o mês corrente
             // ainda não é exigido — só entra na varredura a partir do dia 11.
@@ -256,7 +249,7 @@ public class ContribuicaoService {
             }
 
             // Varredura estrita: Tem algum buraco entre a admissão e o último mês exigido?
-            for (int m = mesAdmissao; m <= ultimoMesExigido; m++) {
+            for (int m = primeiroMesCobravel; m <= ultimoMesExigido; m++) {
                 if (!mesesQuitados[m]) {
                     return false; // Achou um mês devido ou não gerado na base = DEVEDOR!
                 }
@@ -300,7 +293,7 @@ public class ContribuicaoService {
             List<MesContribuicaoDTO> lista = new ArrayList<>(12);
             for (int mes = 1; mes <= 12; mes++) {
                 Contribuicao c = meses.get(mes);
-                lista.add(c != null ? MesContribuicaoDTO.de(c) : null);
+                lista.add(c != null ? MesContribuicaoDTO.de(c, j.getDataAdmissao()) : null);
             }
             String apelido = (j.getApelido() != null && !j.getApelido().trim().isEmpty()) ? j.getApelido().trim() : null;
             String nomeCompleto = j.getNome() != null ? j.getNome().trim() : nomeExibir(j);
@@ -325,7 +318,7 @@ public class ContribuicaoService {
         c.setSituacao(SituacaoContribuicao.DM);
         c.setValor(BigDecimal.ZERO.setScale(2));
         c.setDataPagamento(null);
-        return MesContribuicaoDTO.de(contribuicaoRepository.save(c));
+        return salvarMes(c);
     }
 
     /** Volta o mês para PENDENTE; o desconto guardado volta a valer. */
@@ -336,7 +329,7 @@ public class ContribuicaoService {
             throw new RegraNegocioException(MSG_NAO_ESTA_EM_DM);
         }
         voltarParaPendente(c);
-        return MesContribuicaoDTO.de(contribuicaoRepository.save(c));
+        return salvarMes(c);
     }
 
     // --- Desconto (RN21) ---
@@ -370,7 +363,7 @@ public class ContribuicaoService {
         } else {
             c.setValor(c.getMensalidade());
         }
-        return MesContribuicaoDTO.de(contribuicaoRepository.save(c));
+        return salvarMes(c);
     }
 
     /** Remove o desconto de um mês PENDENTE. */
@@ -382,7 +375,7 @@ public class ContribuicaoService {
         }
         c.setDesconto(BigDecimal.ZERO.setScale(2));
         c.setValor(c.getMensalidade());
-        return MesContribuicaoDTO.de(contribuicaoRepository.save(c));
+        return salvarMes(c);
     }
 
     public String obterTextoRecibo(int idJogador, int mes, int ano) {
@@ -459,6 +452,11 @@ public class ContribuicaoService {
         c.setSituacao(SituacaoContribuicao.PENDENTE);
         c.setValor(c.getMensalidade());
         c.setDataPagamento(null);
+    }
+
+    private MesContribuicaoDTO salvarMes(Contribuicao c) {
+        LocalDate admissao = jogadorRepository.findById(c.getJogadorId()).map(Jogador::getDataAdmissao).orElse(null);
+        return MesContribuicaoDTO.de(contribuicaoRepository.save(c), admissao);
     }
 
     private Contribuicao buscarObrigatoria(int jogadorId, int mes, int ano) {

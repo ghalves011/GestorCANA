@@ -22,7 +22,9 @@ final relatorioDespesasProvider =
 });
 
 /// Inadimplentes do ano até o mês escolhido (GET /relatorios/inadimplentes).
+/// autoDispose: sem ele o resultado ficava guardado até fechar o app, e a tela reaberta depois
+/// de um pagamento ou estorno mostrava a lista antiga. Assim, abrir a tela sempre busca de novo.
 final relatorioInadimplentesProvider =
-    FutureProvider.family<RelatorioInadimplentes, FiltroInadimplentes>((Ref ref, FiltroInadimplentes filtro) {
+    FutureProvider.autoDispose.family<RelatorioInadimplentes, FiltroInadimplentes>((Ref ref, FiltroInadimplentes filtro) {
   return ref.watch(relatorioRepositoryProvider).inadimplentes(filtro);
 });

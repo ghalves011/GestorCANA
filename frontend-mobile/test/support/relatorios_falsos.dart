@@ -17,7 +17,9 @@ class RelatorioRepositoryFalso extends RelatorioRepository {
 
   /// As despesas "no banco" (a lista da API, em ordem cronológica).
   final List<Despesa> Function() _despesasGravadas;
-  final List<Inadimplente> inadimplentesNoAno;
+
+  /// Pode ser trocada no meio do teste, como se o banco tivesse mudado.
+  List<Inadimplente> inadimplentesNoAno;
 
   final List<FiltroRelatorioDespesas> filtrosDespesas = <FiltroRelatorioDespesas>[];
   final List<FiltroInadimplentes> filtrosInadimplentes = <FiltroInadimplentes>[];

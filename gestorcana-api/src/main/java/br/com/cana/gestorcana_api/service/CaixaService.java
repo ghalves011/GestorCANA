@@ -139,6 +139,7 @@ public class CaixaService {
         }
 
         // Contagens: só jogadores ativos com contribuição gerada para o mês, sem goleiros e avulsos
+        // e sem quem foi admitido depois do mês (MesCobravel)
         long adimplentes = 0;
         long inadimplentes = 0;
         long dm = 0;

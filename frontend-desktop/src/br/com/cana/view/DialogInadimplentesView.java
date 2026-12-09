@@ -19,7 +19,10 @@ import java.time.YearMonth;
  * - Filtros: o ano e "até o mês". Abre no último mês já vencido: a mensalidade vence no dia 10
  *   (RN18), então no dia 08/12 é novembro e no dia 11/12 já é dezembro. Só aparecem meses vencidos.
  * - Conta só o mês PENDENTE com valor a pagar; D.M e desconto de 100% não contam. Goleiros,
- *   avulsos e inativos ficam de fora. Tudo isso é decidido na API; a tela só mostra.
+ *   avulsos e inativos ficam de fora, assim como os meses anteriores à admissão do jogador.
+ *   Tudo isso é decidido na API; a tela só mostra.
+ * - Busca os dados sempre que abre; "Atualizar" busca de novo (um pagamento ou estorno feito
+ *   em outro computador ou no celular com esta janela aberta só aparece assim).
  * - Do maior para o menor total devido; no empate, pelo apelido.
  * - Clicar no telefone abre a conversa do jogador no WhatsApp (WhatsAppUtil, sem texto).
  * - "Exportar Excel" baixa a mesma lista em .xlsx.
@@ -39,6 +42,7 @@ public class DialogInadimplentesView extends JDialog {
     private JTable tabela;
     private DefaultTableModel modelo;
     private JLabel lblTotal;
+    private JButton btnAtualizar;
     private JButton btnExportar;
 
     // Evita recarregar enquanto o combo de meses é remontado
@@ -205,11 +209,15 @@ public class DialogInadimplentesView extends JDialog {
 
         JPanel botoes = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         botoes.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
+        btnAtualizar = new TelaCaixaView.BotaoInteiro("Atualizar");
+        btnAtualizar.setToolTipText("Busca de novo a lista, com os pagamentos e estornos mais recentes");
+        btnAtualizar.addActionListener(e -> carregar());
         btnExportar = new TelaCaixaView.BotaoInteiro("Exportar Excel");
         btnExportar.setToolTipText("Salva esta lista numa planilha do Excel (.xlsx)");
         btnExportar.addActionListener(e -> exportar());
         JButton btnFechar = new TelaCaixaView.BotaoInteiro("Fechar");
         btnFechar.addActionListener(e -> dispose());
+        botoes.add(btnAtualizar);
         botoes.add(btnExportar);
         botoes.add(btnFechar);
         rodape.add(botoes, BorderLayout.SOUTH);

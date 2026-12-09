@@ -150,10 +150,64 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('2026').last);
     await tester.pumpAndSettle();
-    // (2026, até 11) já estava em cache desde a abertura: a tela mostra sem pedir de novo
+    // Nada fica guardado: voltar para (2026, até 11) busca de novo
     expect(find.text('Novembro'), findsOneWidget);
     expect(_texto(tester, 'inadimplentes-resumo'), '2 inadimplentes até Novembro/2026');
-    expect(t.relatorios.filtrosInadimplentes, hasLength(3));
+    expect(t.relatorios.filtrosInadimplentes, hasLength(4));
+    expect(t.relatorios.filtrosInadimplentes.last, const FiltroInadimplentes(ano: 2026, ateMes: 11));
+  });
+
+  Inadimplente alexsandro(String meses, int quantidade) => Inadimplente(
+        jogadorId: 120,
+        apelido: 'Alexsandro',
+        nome: 'ALEXSANDRO FANTACUSSI',
+        mesesAbreviados: meses,
+        quantidadeMeses: quantidade,
+        totalDevidoCentavos: quantidade * 5000,
+      );
+
+  testWidgets('Atualizar busca de novo: o mês pago some da lista e do total', (WidgetTester tester) async {
+    final _Tela t = await _abrir(tester, devedores: <Inadimplente>[alexsandro('Set, Out, Nov', 3)]);
+    expect(find.text('Set, Out, Nov  ·  3 meses'), findsOneWidget);
+
+    // Setembro foi pago em outro aparelho com a tela aberta
+    t.relatorios.inadimplentesNoAno = <Inadimplente>[alexsandro('Out, Nov', 2)];
+    await tester.tap(find.byKey(const Key('inadimplentes-atualizar')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Out, Nov  ·  2 meses'), findsOneWidget);
+    expect(_texto(tester, 'inadimplentes-total'), 'R\$ 100,00');
+    expect(t.relatorios.filtrosInadimplentes, hasLength(2));
+  });
+
+  testWidgets('Reabrir a tela sempre busca de novo (estorno feito entre uma e outra)', (WidgetTester tester) async {
+    final RelatorioRepositoryFalso relatorios = RelatorioRepositoryFalso();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[relatorioRepositoryProvider.overrideWithValue(relatorios)],
+        child: MaterialApp(
+          home: Builder(
+            builder: (BuildContext context) => TextButton(
+              onPressed: () => Navigator.of(context)
+                  .push(MaterialPageRoute<void>(builder: (_) => InadimplentesScreen(agora: _dia8))),
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nenhum inadimplente até Novembro/2026.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    relatorios.inadimplentesNoAno = <Inadimplente>[alexsandro('Out, Nov', 2)];
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    expect(find.text('Out, Nov  ·  2 meses'), findsOneWidget);
+    expect(relatorios.filtrosInadimplentes, hasLength(2));
   });
 
   testWidgets('Dia 11/12: dezembro já venceu e é o padrão', (WidgetTester tester) async {

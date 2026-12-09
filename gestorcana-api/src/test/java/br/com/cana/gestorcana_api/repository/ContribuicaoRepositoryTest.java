@@ -11,6 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -94,6 +95,21 @@ class ContribuicaoRepositoryTest {
         cobranca(jogador("Meia", false), 11, 0);
 
         assertEquals(1, contar(11));
+    }
+
+    @Test
+    @DisplayName("Pendências da virada: só contam os meses a partir da admissão")
+    void mesesAnterioresAAdmissaoNaoContam() {
+        Jogador setembro = jogador("Meia", true);
+        setembro.setDataAdmissao(LocalDate.of(ANO, 9, 1));
+        Jogador anoAnterior = jogador("Meia", true);
+        anoAnterior.setDataAdmissao(LocalDate.of(ANO - 1, 12, 31));
+        for (int mes = 1; mes <= 12; mes++) {
+            cobranca(jogadorRepository.saveAndFlush(setembro), mes, 0);
+            cobranca(jogadorRepository.saveAndFlush(anoAnterior), mes, 0);
+        }
+        assertEquals(3 + 11, contar(11)); // set, out, nov + jan a nov
+        assertEquals(8, contar(8));       // só o do ano anterior
     }
 
     @Test

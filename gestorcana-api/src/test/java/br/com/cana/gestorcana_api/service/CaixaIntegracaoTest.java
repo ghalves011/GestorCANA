@@ -242,6 +242,35 @@ class CaixaIntegracaoTest {
     }
 
     @Test
+    @DisplayName("Prestação: mês anterior à admissão não conta como nada (nem pendente, nem pago, nem D.M)")
+    void prestacaoIgnoraMesesAnterioresAAdmissao() {
+        SituacaoContribuicao[] situacoes = SituacaoContribuicao.values();
+        for (SituacaoContribuicao s : situacoes) {
+            Jogador j = jogador("Admitido em setembro " + s, "Meia", true);
+            j.setDataAdmissao(LocalDate.of(ANO, 9, 1));
+            jogadorRepository.saveAndFlush(j);
+            contribuicao(j, 8, s, "0", null);
+            contribuicao(j, 9, s, "0", null);
+        }
+        Jogador antigo = jogador("Admitido no ano anterior", "Meia", true);
+        antigo.setDataAdmissao(LocalDate.of(ANO - 1, 9, 1));
+        jogadorRepository.saveAndFlush(antigo);
+        contribuicao(antigo, 1, SituacaoContribuicao.PENDENTE, "0", null);
+
+        PrestacaoContasDTO agosto = service.prestacaoContas(ANO, 8);
+        assertEquals(0, agosto.adimplentes());
+        assertEquals(0, agosto.inadimplentes());
+        assertEquals(0, agosto.dm());
+
+        PrestacaoContasDTO setembro = service.prestacaoContas(ANO, 9);
+        assertEquals(1, setembro.adimplentes());
+        assertEquals(1, setembro.inadimplentes());
+        assertEquals(1, setembro.dm());
+
+        assertEquals(1, service.prestacaoContas(ANO, 1).inadimplentes(), "admitido no ano anterior deve janeiro");
+    }
+
+    @Test
     @DisplayName("Prestação de um mês sem despesas e sem D.M")
     void prestacaoMesSemDespesas() {
         montarCenario();

@@ -28,7 +28,9 @@ Future<bool> _abrirWhatsAppPadrao(String telefone) => WhatsAppUtils.enviarMensag
 /// - Filtros: o ano e "até o mês". Abre no último mês já vencido: a mensalidade vence no
 ///   dia 10 (RN18), então no dia 08/12 é novembro e no dia 11/12 já é dezembro.
 ///   Só aparecem meses vencidos.
-/// - D.M, desconto de 100%, goleiros, avulsos e inativos ficam de fora (decidido na API).
+/// - D.M, desconto de 100%, goleiros, avulsos, inativos e os meses anteriores à admissão
+///   do jogador ficam de fora (decidido na API).
+/// - Busca os dados sempre que abre; "Atualizar" (ou puxar para baixo) busca de novo.
 /// - Tocar no telefone abre a conversa do jogador no WhatsApp (wa.me com o 55).
 /// - "Exportar Excel" baixa a mesma lista em .xlsx e abre o compartilhar.
 class InadimplentesScreen extends ConsumerStatefulWidget {
@@ -75,7 +77,8 @@ class _InadimplentesScreenState extends ConsumerState<InadimplentesScreen> {
   Widget build(BuildContext context) {
     final FiltroInadimplentes filtro = _filtro;
     final AsyncValue<RelatorioInadimplentes> async = ref.watch(relatorioInadimplentesProvider(filtro));
-    final RelatorioInadimplentes? relatorio = async.valueOrNull;
+    // Se a atualização falhar, o rodapé não fica com o total antigo
+    final RelatorioInadimplentes? relatorio = async.hasError ? null : async.valueOrNull;
 
     return AppScaffold(
       title: 'Inadimplentes',
@@ -119,10 +122,24 @@ class _InadimplentesScreenState extends ConsumerState<InadimplentesScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-            child: Text(
-              'Só meses vencidos: a mensalidade vence no dia $kDiaVencimento.',
-              style: Theme.of(context).textTheme.bodySmall,
+            padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Só meses vencidos: a mensalidade vence no dia $kDiaVencimento.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                TextButton.icon(
+                  key: const Key('inadimplentes-atualizar'),
+                  // Desligado enquanto busca
+                  onPressed:
+                      async.isLoading ? null : () => ref.invalidate(relatorioInadimplentesProvider(filtro)),
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Atualizar'),
+                ),
+              ],
             ),
           ),
           Expanded(

@@ -535,6 +535,52 @@ class ContribuicaoServiceTest {
         assertTrue(service.podeJogar(j.getId()), "janeiro em D.M não é dívida");
     }
 
+    @Test
+    @DisplayName("podeJogar: pendências anteriores à admissão não impedem; admissão em ano futuro não deve nada")
+    void podeJogarIgnoraMesesAnterioresAAdmissao() {
+        LocalDate hoje = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+        Jogador j = jogador("Admitido agora", "Meia");
+        j.setDataAdmissao(hoje.withDayOfMonth(1));
+        jogadorRepository.saveAndFlush(j);
+        for (int mes = 1; mes <= 12; mes++) {
+            Contribuicao c = new Contribuicao();
+            c.setJogadorId(j.getId());
+            c.setAno(hoje.getYear());
+            c.setMes(mes);
+            c.setMensalidade(CINQUENTA);
+            c.setValor(CINQUENTA);
+            c.setSituacao(SituacaoContribuicao.PENDENTE);
+            contribuicaoRepository.save(c);
+        }
+        contribuicaoRepository.flush();
+        // Depois do dia 10 o mês da admissão já é exigido
+        service.registrarPagamento(j.getId(), hoje.getMonthValue(), hoje.getYear());
+        assertTrue(service.podeJogar(j.getId()));
+
+        Jogador futuro = jogador("Admitido no futuro", "Meia");
+        futuro.setDataAdmissao(LocalDate.of(hoje.getYear() + 1, 1, 1));
+        jogadorRepository.saveAndFlush(futuro);
+        assertTrue(service.podeJogar(futuro.getId()));
+    }
+
+    @Test
+    @DisplayName("Matriz detalhada: mês anterior à admissão continua vindo, mas não é dívida")
+    void matrizRespeitaAdmissao() {
+        Jogador j = jogadorComLote();
+        j.setDataAdmissao(LocalDate.of(ANO, 3, 15));
+        jogadorRepository.saveAndFlush(j);
+
+        LinhaContribuicaoDTO det = service.obterMatrizDetalhada(ANO, "").stream()
+                .filter(l -> j.getId().equals(l.jogadorId())).findFirst().orElseThrow();
+        assertEquals(SituacaoContribuicao.PENDENTE, det.meses().get(1).situacao());
+        assertFalse(det.meses().get(1).divida(), "fevereiro é anterior à admissão");
+        assertTrue(det.meses().get(2).divida(), "o mês da admissão é cobrado");
+
+        // As respostas das ações do mês usam a mesma regra
+        assertFalse(service.aplicarDesconto(j.getId(), 2, ANO, new BigDecimal("20")).divida());
+        assertTrue(service.aplicarDesconto(j.getId(), 3, ANO, new BigDecimal("20")).divida());
+    }
+
     private static int ultimoMesExigidoHoje() {
         LocalDate hoje = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
         return hoje.getDayOfMonth() <= 10 ? hoje.getMonthValue() - 1 : hoje.getMonthValue();
