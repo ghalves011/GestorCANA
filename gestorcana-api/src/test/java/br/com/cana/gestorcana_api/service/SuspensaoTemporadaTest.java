@@ -5,6 +5,7 @@ import br.com.cana.gestorcana_api.entity.JogadorPartida;
 import br.com.cana.gestorcana_api.entity.Partida;
 import br.com.cana.gestorcana_api.entity.StatusTemporada;
 import br.com.cana.gestorcana_api.entity.Temporada;
+import br.com.cana.gestorcana_api.exception.RegraNegocioException;
 import br.com.cana.gestorcana_api.repository.JogadorPartidaRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
 import br.com.cana.gestorcana_api.repository.PartidaRepository;
@@ -59,9 +60,10 @@ class SuspensaoTemporadaTest {
     @BeforeEach
     void setUp() {
         CartoesVigentesService cartoes = new CartoesVigentesService(jogadorPartidaRepository, temporadaRepository);
-        partidaService = new PartidaService(partidaRepository, jogadorRepository, null, jogadorPartidaRepository, cartoes);
+        RegraTemporada regra = new RegraTemporada(temporadaRepository, partidaRepository);
+        partidaService = new PartidaService(partidaRepository, jogadorRepository, null, jogadorPartidaRepository, cartoes, regra);
         jogadorService = new JogadorService(jogadorRepository, null, jogadorPartidaRepository, cartoes);
-        jogadorPartidaService = new JogadorPartidaService(jogadorPartidaRepository, jogadorRepository, cartoes);
+        jogadorPartidaService = new JogadorPartidaService(jogadorPartidaRepository, jogadorRepository, cartoes, regra);
 
         ana.setId(1);
         ana.setNome("Ana");
@@ -70,11 +72,11 @@ class SuspensaoTemporadaTest {
         when(jogadorRepository.findByApelidoIgnoreCase(anyString())).thenAnswer(inv ->
                 "Ana".equalsIgnoreCase(inv.getArgument(0)) ? List.of(ana) : List.of());
 
-        Temporada vigente = new Temporada();
-        vigente.setId(VIGENTE);
-        vigente.setAno(VIGENTE);
-        vigente.setStatus(StatusTemporada.VIGENTE);
+        Temporada vigente = temporada(VIGENTE, StatusTemporada.VIGENTE);
+        Temporada encerrada = temporada(ENCERRADA, StatusTemporada.ENCERRADA);
         when(temporadaRepository.findByStatus(StatusTemporada.VIGENTE)).thenReturn(Optional.of(vigente));
+        when(temporadaRepository.findById(VIGENTE)).thenReturn(Optional.of(vigente));
+        when(temporadaRepository.findById(ENCERRADA)).thenReturn(Optional.of(encerrada));
 
         // "Banco" em memória, com o mesmo filtro da consulta por temporada
         when(partidaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -99,6 +101,20 @@ class SuspensaoTemporadaTest {
             gravadas.removeIf(jp -> jp.getPartidaId().equals(inv.getArgument(0)));
             return null;
         }).when(jogadorPartidaRepository).deleteByPartidaId(anyInt());
+    }
+
+    private Temporada temporada(int ano, StatusTemporada status) {
+        Temporada t = new Temporada();
+        t.setId(ano);
+        t.setAno(ano);
+        t.setStatus(status);
+        return t;
+    }
+
+    /** RN02: a operação é recusada com a mensagem da temporada encerrada. */
+    private void recusada(org.junit.jupiter.api.function.Executable operacao) {
+        assertEquals("A temporada 2026 está encerrada e é somente leitura.",
+                assertThrows(RegraNegocioException.class, operacao).getMessage());
     }
 
     private Partida partida(int id, int temporadaId) {
@@ -153,11 +169,12 @@ class SuspensaoTemporadaTest {
     }
 
     @Test
-    @DisplayName("Finalizar: vermelho suspende na vigente, mas não em partida de temporada encerrada")
+    @DisplayName("Finalizar: vermelho suspende na vigente; em partida de temporada encerrada é recusado")
     void finalizarVermelho() {
-        partidaService.finalizarEFecharPartida(partida(1, ENCERRADA), GRID_VERMELHO, "[]");
+        Partida antiga = partida(1, ENCERRADA);
+        recusada(() -> partidaService.finalizarEFecharPartida(antiga, GRID_VERMELHO, "[]"));
         assertFalse(ana.getEstaSuspenso());
-        assertEquals(1, gravadas.get(0).getCartaoVermelho()); // o cartão entra no histórico
+        assertTrue(gravadas.isEmpty());
 
         partidaService.finalizarEFecharPartida(partida(2, VIGENTE), GRID_VERMELHO, "[]");
         assertTrue(ana.getEstaSuspenso());
@@ -168,7 +185,8 @@ class SuspensaoTemporadaTest {
     void semVigenteContaTudo() {
         semVigente();
         cartoes(1, ENCERRADA, 2, 0);
-        partidaService.finalizarEFecharPartida(partida(2, VIGENTE), GRID_AMARELO, "[]");
+        partida(2, VIGENTE);
+        partidaService.editarPartida(2, new Partida(), GRID_AMARELO, "[]");
         assertTrue(ana.getEstaSuspenso());
     }
 
@@ -189,25 +207,37 @@ class SuspensaoTemporadaTest {
     }
 
     @Test
-    @DisplayName("Editar partida da encerrada: não gera nem retira suspensão")
+    @DisplayName("Editar partida da encerrada: recusado, não gera nem retira suspensão")
     void editarEncerradaNaoMexe() {
         partida(1, ENCERRADA);
-        partidaService.editarPartida(1, new Partida(), GRID_VERMELHO, "[]");
+        recusada(() -> partidaService.editarPartida(1, new Partida(), GRID_VERMELHO, "[]"));
         assertFalse(ana.getEstaSuspenso());
 
         ana.setEstaSuspenso(true);
-        partidaService.editarPartida(1, new Partida(), GRID_SEM_CARTAO, "[]");
+        recusada(() -> partidaService.editarPartida(1, new Partida(), GRID_SEM_CARTAO, "[]"));
         assertTrue(ana.getEstaSuspenso());
     }
 
     @Test
-    @DisplayName("Excluir partida da encerrada não retira a suspensão; da vigente retira")
+    @DisplayName("Suspenso na arbitragem de partida da encerrada não cumpre a suspensão")
+    void arbitragemDaEncerradaNaoCumpre() {
+        JogadorPartida atual = cartoes(2, VIGENTE, 3, 0);
+        ana.setEstaSuspenso(true);
+
+        partidaService.processarLimpezaDeSuspensaoPosJogo(List.of("Ana"), partida(1, ENCERRADA));
+
+        assertTrue(ana.getEstaSuspenso());
+        assertEquals(3, atual.getCartaoAmarelo());
+    }
+
+    @Test
+    @DisplayName("Excluir partida da encerrada é recusado; da vigente retira a suspensão")
     void excluirPartida() {
         cartoes(1, ENCERRADA, 0, 1);
         cartoes(2, VIGENTE, 0, 1);
         ana.setEstaSuspenso(true);
 
-        assertTrue(partidaService.excluirPartida(1));
+        recusada(() -> partidaService.excluirPartida(1));
         assertTrue(ana.getEstaSuspenso());
         assertTrue(partidaService.excluirPartida(2));
         assertFalse(ana.getEstaSuspenso());
@@ -294,7 +324,7 @@ class SuspensaoTemporadaTest {
     }
 
     @Test
-    @DisplayName("aplicarCartaoAmarelo: conta só a vigente e partida encerrada não suspende")
+    @DisplayName("aplicarCartaoAmarelo: conta só a vigente e partida encerrada é recusada")
     void aplicarCartaoAmarelo() {
         JogadorPartida antiga = cartoes(1, ENCERRADA, 2, 0);
         JogadorPartida atual = cartoes(2, VIGENTE, 0, 0);
@@ -302,7 +332,8 @@ class SuspensaoTemporadaTest {
         assertFalse(ana.getEstaSuspenso());
 
         cartoes(3, VIGENTE, 2, 0);
-        jogadorPartidaService.aplicarCartaoAmarelo(antiga);
+        recusada(() -> jogadorPartidaService.aplicarCartaoAmarelo(antiga));
+        assertEquals(2, antiga.getCartaoAmarelo());
         assertFalse(ana.getEstaSuspenso());
 
         jogadorPartidaService.aplicarCartaoAmarelo(atual);

@@ -13,11 +13,13 @@ import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableCellRenderer;
 
 import br.com.cana.model.MesContribuicao;
+import br.com.cana.model.Temporada;
 import br.com.cana.util.ImagemUtil;
 import br.com.cana.util.MoedaUtil;
 import br.com.cana.util.WhatsAppUtil;
 import br.com.cana.util.FormatadorUtil;
 import br.com.cana.service.ApiClient;
+import br.com.cana.service.TemporadaService;
 import com.google.gson.reflect.TypeToken;
 
 public class ContribuicaoView extends JFrame {
@@ -54,7 +56,8 @@ public class ContribuicaoView extends JFrame {
     private static final int MARGEM_ESQ_JOGADOR = 8;
     private static final int MARGEM_DIR_JOGADOR = 6;
 
-    private JTextField txtBusca, txtAno, txtValor;
+    private JTextField txtBusca, txtValor;
+    private JComboBox<Temporada> cbAno;
     private JButton btnGerar, btnInadimplentes;
     private JRadioButton rbApelido, rbNome;
     private JTable table;
@@ -145,13 +148,19 @@ public class ContribuicaoView extends JFrame {
         txtBusca.setToolTipText("Busca pelo apelido e pelo nome");
         pnlFiltros.add(txtBusca, gbc);
 
-        int anoAtual = java.time.Year.now().getValue();
-
+        // Temporadas da API (a vigente selecionada, nunca o ano do relógio) + o ano seguinte.
+        // Ano encerrado continua aceitando pagamento, estorno, desconto e D.M.
         gbc.gridx = 1;
-        txtAno = new JTextField(String.valueOf(anoAtual), 4);
-        fonteNoTamanhoDaTabela(txtAno);
-        txtAno.setPreferredSize(new Dimension(64, ALTURA_CAMPO));
-        pnlFiltros.add(txtAno, gbc);
+        cbAno = new JComboBox<>();
+        fonteNoTamanhoDaTabela(cbAno);
+        cbAno.setPreferredSize(new Dimension(150, ALTURA_CAMPO));
+        try {
+            TemporadaService.preencherComboContribuicoes(cbAno);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Erro ao carregar as temporadas da API: " + ex.getMessage(),
+                    "Erro de Conexão", JOptionPane.ERROR_MESSAGE);
+        }
+        pnlFiltros.add(cbAno, gbc);
 
         gbc.gridx = 2;
         txtValor = new JTextField("50.00", 6);
@@ -521,16 +530,27 @@ public class ContribuicaoView extends JFrame {
             }
         });
 
+        cbAno.addActionListener(e -> carregarDadosContribuicao());
         btnGerar.addActionListener(e -> acionarGeracaoLote());
         btnInadimplentes.addActionListener(e -> new DialogInadimplentesView(this).setVisible(true));
+    }
+
+    /** Ano escolhido no filtro, ou null se a API não devolveu nenhuma temporada. */
+    private Integer anoSelecionado() {
+        Temporada t = (Temporada) cbAno.getSelectedItem();
+        return t != null ? t.getAno() : null;
     }
 
     private void carregarDadosContribuicao() {
         linhasCarregadas = new ArrayList<>();
         preencherTabela();
 
+        Integer ano = anoSelecionado();
+        if (ano == null) {
+            return; // Sem temporadas (API fora do ar): o erro já foi mostrado ao abrir a tela
+        }
+
         try {
-            int ano = Integer.parseInt(txtAno.getText().trim());
             String busca = txtBusca.getText().trim();
 
             // Matriz detalhada: situação (PENDENTE/PAGO/DM), desconto e valores de cada mês.
@@ -543,9 +563,6 @@ public class ContribuicaoView extends JFrame {
             List<MesContribuicao.Linha> dados = ApiClient.GSON.fromJson(json, type);
             linhasCarregadas = dados != null ? dados : new ArrayList<>();
             preencherTabela();
-        } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this, "Por favor, digite um ano válido.", "Erro de Formato",
-                    JOptionPane.ERROR_MESSAGE);
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, "Erro ao carregar dados da API: " + ex.getMessage(), "Erro de Conexão",
                     JOptionPane.ERROR_MESSAGE);
@@ -591,7 +608,7 @@ public class ContribuicaoView extends JFrame {
         String nome = nomeNaLinha(row);
 
         try {
-            int ano = Integer.parseInt(txtAno.getText().trim());
+            int ano = anoSelecionado();
             double valor = Double.parseDouble(txtValor.getText().replace(",", "."));
             String ref = FormatadorUtil.formatarReferencia(col, ano);
 
@@ -685,7 +702,7 @@ public class ContribuicaoView extends JFrame {
                 }
             }
         } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this, "Verifique os valores de Ano e Valor digitados.", "Erro de Dados",
+            JOptionPane.showMessageDialog(this, "Verifique o Valor digitado.", "Erro de Dados",
                     JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -766,14 +783,14 @@ public class ContribuicaoView extends JFrame {
     }
 
     private String parametrosMes(int row, int col) {
-        return "jogadorId=" + idsJogadores.get(row) + "&mes=" + col + "&ano=" + txtAno.getText().trim();
+        return "jogadorId=" + idsJogadores.get(row) + "&mes=" + col + "&ano=" + anoSelecionado();
     }
 
     private String corpoMes(int row, int col, BigDecimal desconto) {
         java.util.Map<String, Object> corpo = new java.util.HashMap<>();
         corpo.put("jogadorId", idsJogadores.get(row));
         corpo.put("mes", col);
-        corpo.put("ano", Integer.parseInt(txtAno.getText().trim()));
+        corpo.put("ano", anoSelecionado());
         if (desconto != null) {
             corpo.put("desconto", desconto);
         }
@@ -781,7 +798,7 @@ public class ContribuicaoView extends JFrame {
     }
 
     private String descricaoMes(int row, int col) {
-        return FormatadorUtil.formatarReferencia(col, Integer.parseInt(txtAno.getText().trim()))
+        return FormatadorUtil.formatarReferencia(col, anoSelecionado())
                 + " de " + nomeNaLinha(row);
     }
 
@@ -920,8 +937,13 @@ public class ContribuicaoView extends JFrame {
     }
 
     private void acionarGeracaoLote() {
+        Integer ano = anoSelecionado();
+        if (ano == null) {
+            JOptionPane.showMessageDialog(this, "Nenhuma temporada carregada. Feche e abra esta tela de novo.", "Aviso",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
         try {
-            int ano = Integer.parseInt(txtAno.getText().trim());
             double valor = Double.parseDouble(txtValor.getText().replace(",", "."));
             int confirm = JOptionPane.showConfirmDialog(this,
                     "Deseja gerar as pendências de todas as mensalidades do ano de " + ano
@@ -951,7 +973,7 @@ public class ContribuicaoView extends JFrame {
                 }
             }
         } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this, "Preencha o Ano e o Valor Corretamente antes de gerar o lote.", "Erro",
+            JOptionPane.showMessageDialog(this, "Preencha o Valor corretamente antes de gerar o lote.", "Erro",
                     JOptionPane.ERROR_MESSAGE);
         }
     }

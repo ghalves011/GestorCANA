@@ -48,7 +48,8 @@ class PartidaServiceTest {
     void setUp() {
         // Sem temporada vigente: nestes testes valem os cartões de todas as temporadas
         service = new PartidaService(partidaRepository, jogadorRepository, null, jogadorPartidaRepository,
-                new CartoesVigentesService(jogadorPartidaRepository, mock(TemporadaRepository.class)));
+                new CartoesVigentesService(jogadorPartidaRepository, mock(TemporadaRepository.class)),
+                mock(RegraTemporada.class)); // a trava de temporada tem testes próprios
         when(jogadorRepository.findById(anyInt())).thenAnswer(inv -> cadastro.stream()
                 .filter(j -> j.getId().equals(inv.getArgument(0))).findFirst());
         when(jogadorRepository.findByApelidoIgnoreCase(anyString())).thenAnswer(inv -> cadastro.stream()

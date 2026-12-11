@@ -6,6 +6,7 @@ import br.com.cana.gestorcana_api.repository.JogadorRepository;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -19,25 +20,34 @@ public class JogadorPartidaService {
     private JogadorRepository jogadorRepository;
 
     private final CartoesVigentesService cartoesVigentesService;
+    private final RegraTemporada regraTemporada;
 
     @Autowired
     public JogadorPartidaService(JogadorPartidaRepository jpRepository, JogadorRepository jogadorRepository,
-            CartoesVigentesService cartoesVigentesService) {
+            CartoesVigentesService cartoesVigentesService, RegraTemporada regraTemporada) {
         this.jpRepository = jpRepository;
         this.jogadorRepository = jogadorRepository;
         this.cartoesVigentesService = cartoesVigentesService;
+        this.regraTemporada = regraTemporada;
     }
 
+    @Transactional
     public JogadorPartida salvar(JogadorPartida jp) {
         if (jp == null)
             return null;
+        // Confere a partida em que o registro já está E a de destino: não dá para
+        // tirar uma presença de temporada encerrada nem levar uma para lá (RN02)
+        buscarPorId(jp.getId()).ifPresent(gravado -> regraTemporada.exigirPartidaAberta(gravado.getPartidaId()));
+        regraTemporada.exigirPartidaAberta(jp.getPartidaId());
         return jpRepository.save(jp);
     }
 
     // Regra: Adicionar um gol
+    @Transactional
     public JogadorPartida adicionarGol(JogadorPartida jp) {
         if (jp == null)
             return null;
+        regraTemporada.exigirPartidaAberta(jp.getPartidaId());
 
         if (jp.getCartaoVermelho() != null && jp.getCartaoVermelho() > 0) {
             System.out.println("⚠️ Jogador expulso não pode marcar gol!");
@@ -50,9 +60,11 @@ public class JogadorPartidaService {
     }
 
     // Regra: Controle de cartões
+    @Transactional
     public String aplicarCartaoAmarelo(JogadorPartida jp) {
         if (jp == null)
             return "Erro: Estatística não informada.";
+        regraTemporada.exigirPartidaAberta(jp.getPartidaId());
 
         int amarelosAtuais = jp.getCartaoAmarelo() != null ? jp.getCartaoAmarelo() : 0;
         jp.setCartaoAmarelo(amarelosAtuais + 1);
@@ -84,6 +96,7 @@ public class JogadorPartidaService {
         return mensagem;
     }
 
+    @Transactional
     public boolean registrarSubstituicao(Integer saiId, Integer entraId) {
         Optional<JogadorPartida> optSai = jpRepository.findById(saiId);
         Optional<JogadorPartida> optEntra = jpRepository.findById(entraId);
@@ -91,6 +104,8 @@ public class JogadorPartidaService {
         if (optSai.isPresent() && optEntra.isPresent()) {
             JogadorPartida sai = optSai.get();
             JogadorPartida entra = optEntra.get();
+            regraTemporada.exigirPartidaAberta(sai.getPartidaId());
+            regraTemporada.exigirPartidaAberta(entra.getPartidaId());
 
             sai.setStatus("SUBSTITUIDO");
             entra.setStatus("TITULAR");
@@ -118,10 +133,13 @@ public class JogadorPartidaService {
         return jpRepository.findAll();
     }
 
+    @Transactional
     public boolean deletar(Integer id) {
-        if (id == null || !jpRepository.existsById(id)) {
+        Optional<JogadorPartida> gravado = buscarPorId(id);
+        if (gravado.isEmpty()) {
             return false;
         }
+        regraTemporada.exigirPartidaAberta(gravado.get().getPartidaId());
         jpRepository.deleteById(id);
         return true;
     }

@@ -1,10 +1,12 @@
 package br.com.cana.gestorcana_api.controller;
 
 import br.com.cana.gestorcana_api.entity.Evento;
+import br.com.cana.gestorcana_api.exception.RegraNegocioException;
 import br.com.cana.gestorcana_api.service.EventoService;
 import br.com.cana.gestorcana_api.service.PartidaService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -68,5 +70,15 @@ public class EventoController {
         // Limpa as aspas extras do JSON antes de contar
         String evLimpo = eventos != null ? eventos.replace("\"", "") : "";
         return ResponseEntity.ok(partidaService.contarAmarelosDoJogadorAtivo(evLimpo));
+    }
+
+    // --- Erros (só deste controller) ---
+
+    /** Regra de negócio (ex.: temporada encerrada): 409 com a mensagem em texto simples. */
+    @ExceptionHandler(RegraNegocioException.class)
+    public ResponseEntity<String> tratarRegraNegocio(RegraNegocioException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .contentType(new MediaType(MediaType.TEXT_PLAIN, java.nio.charset.StandardCharsets.UTF_8))
+                .body(e.getMessage());
     }
 }

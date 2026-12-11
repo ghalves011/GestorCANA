@@ -24,6 +24,8 @@ public class TelaConsultaPartidaView extends JFrame {
     private JTable tabela;
     private DefaultTableModel model;
     private JComboBox<Temporada> cbPeriodo;
+    private JLabel lblSomenteLeitura;
+    private ImagemUtil.BotaoGradienteCANA btnEditar, btnExcluir;
 
     // ⚽ CONTROLE DE DADOS
     private List<Partida> partidasCarregadas;
@@ -61,7 +63,16 @@ public class TelaConsultaPartidaView extends JFrame {
         cbPeriodo.addActionListener(e -> carregarPartidasDoBanco());
         painelTopo.add(cbPeriodo);
 
-        add(painelTopo, BorderLayout.NORTH);
+        // Aviso discreto de temporada encerrada (RN02), logo abaixo do filtro
+        lblSomenteLeitura = new JLabel(" ", SwingConstants.CENTER);
+        lblSomenteLeitura.setFont(new Font("SansSerif", Font.ITALIC, 13));
+        lblSomenteLeitura.setForeground(new Color(0x8A4B00));
+
+        JPanel painelNorte = new JPanel(new BorderLayout(0, 6));
+        painelNorte.setBackground(ImagemUtil.COR_FUNDO);
+        painelNorte.add(painelTopo, BorderLayout.CENTER);
+        painelNorte.add(lblSomenteLeitura, BorderLayout.SOUTH);
+        add(painelNorte, BorderLayout.NORTH);
 
         // --- TABELA DE RESULTADOS (Região CENTRO) ---
         String[] colunas = { "Data", "Nome da Partida", "Placar Final" };
@@ -124,11 +135,11 @@ public class TelaConsultaPartidaView extends JFrame {
         btnVerSumula.setPreferredSize(new Dimension(240, 50));
         btnVerSumula.addActionListener(e -> executarAberturaPartida());
 
-        ImagemUtil.BotaoGradienteCANA btnEditar = new ImagemUtil.BotaoGradienteCANA("EDITAR PARTIDA");
+        btnEditar = new ImagemUtil.BotaoGradienteCANA("EDITAR PARTIDA");
         btnEditar.setPreferredSize(new Dimension(220, 50));
         btnEditar.addActionListener(e -> executarEdicaoPartida());
 
-        ImagemUtil.BotaoGradienteCANA btnExcluir = new ImagemUtil.BotaoGradienteCANA("EXCLUIR PARTIDA");
+        btnExcluir = new ImagemUtil.BotaoGradienteCANA("EXCLUIR PARTIDA");
         btnExcluir.setPreferredSize(new Dimension(220, 50));
         btnExcluir.addActionListener(e -> executarExclusaoPartida());
 
@@ -146,6 +157,12 @@ public class TelaConsultaPartidaView extends JFrame {
         partidasCarregadas = null;
 
         Temporada temporada = (Temporada) cbPeriodo.getSelectedItem();
+        // Temporada encerrada: só consulta. A API também recusa (409), aqui é para não oferecer.
+        boolean encerrada = temporada != null && temporada.isEncerrada();
+        lblSomenteLeitura.setText(temporada != null ? temporada.avisoSomenteLeitura() : " ");
+        btnEditar.setEnabled(!encerrada);
+        btnExcluir.setEnabled(!encerrada);
+
         if (temporada == null || temporada.getId() == null) {
             return; // Sem temporada (API fora do ar ou nenhuma cadastrada): tabela vazia
         }

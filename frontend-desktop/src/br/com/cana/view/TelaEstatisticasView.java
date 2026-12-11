@@ -22,6 +22,7 @@ public class TelaEstatisticasView extends JFrame {
     private JTable tabela;
     private DefaultTableModel model;
     private JComboBox<Temporada> cbPeriodo;
+    private JLabel lblSomenteLeitura;
 
     public TelaEstatisticasView() {
 
@@ -56,7 +57,16 @@ public class TelaEstatisticasView extends JFrame {
         }
         painelTopo.add(cbPeriodo);
 
-        add(painelTopo, BorderLayout.NORTH);
+        // Aviso discreto de temporada encerrada (RN02), logo abaixo do filtro
+        lblSomenteLeitura = new JLabel(" ", SwingConstants.CENTER);
+        lblSomenteLeitura.setFont(new Font("SansSerif", Font.ITALIC, 13));
+        lblSomenteLeitura.setForeground(new Color(0x8A4B00));
+
+        JPanel painelNorte = new JPanel(new BorderLayout(0, 6));
+        painelNorte.setBackground(ImagemUtil.COR_FUNDO);
+        painelNorte.add(painelTopo, BorderLayout.CENTER);
+        painelNorte.add(lblSomenteLeitura, BorderLayout.SOUTH);
+        add(painelNorte, BorderLayout.NORTH);
 
         // --- EVENTO DO JCOMBOBOX ---
         // Registrado depois de preencher, para não disparar antes da tabela existir.
@@ -227,6 +237,7 @@ public class TelaEstatisticasView extends JFrame {
 
     private void carregarTemporadaSelecionada() {
         Temporada temporada = (Temporada) cbPeriodo.getSelectedItem();
+        lblSomenteLeitura.setText(temporada != null ? temporada.avisoSomenteLeitura() : " ");
         if (temporada == null || temporada.getId() == null) {
             model.setRowCount(0); // Sem temporada: tabela vazia
             return;

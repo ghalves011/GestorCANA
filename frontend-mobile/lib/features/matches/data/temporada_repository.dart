@@ -4,10 +4,8 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/network/json_helpers.dart';
 import '../models/temporada.dart';
 
-/// Wraps TemporadaController (/temporadas). The desktop app never actually
-/// called these (season hardcoded to 2026 in its UI) — the mobile app uses
-/// GET /temporadas to populate a real season selector instead, since it's
-/// cheap and more correct (see plan §5 notes on TemporadaController).
+/// Wraps TemporadaController (/temporadas). GET /temporadas alimenta o filtro de
+/// temporada das telas (FiltroTemporada).
 class TemporadaRepository {
   TemporadaRepository(this._dio);
 

@@ -11,7 +11,8 @@ import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
 import '../../expenses/models/dinheiro.dart';
 import '../../expenses/widgets/moeda_input_formatter.dart';
-import '../../matches/providers/season_provider.dart';
+import '../../matches/models/temporada.dart';
+import '../../matches/widgets/filtro_temporada.dart';
 import '../models/contribuicao_linha.dart';
 import '../models/contribuicao_regras.dart';
 import '../providers/contribuicao_providers.dart';
@@ -360,98 +361,105 @@ class _ContributionsScreenState extends ConsumerState<ContributionsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final int ano = ref.watch(temporadaSelecionadaProvider);
+    return AppScaffold(
+      title: 'Contribuições',
+      // Ano encerrado continua aceitando pagamento, estorno, desconto e D.M
+      body: FiltroTemporada(
+        financeiro: true,
+        builder: (BuildContext context, Temporada temporada) => _conteudo(temporada.ano),
+      ),
+    );
+  }
+
+  Widget _conteudo(int ano) {
     final ContribuicaoFiltro filtro = ContribuicaoFiltro(ano: ano, busca: _busca);
     final AsyncValue<List<ContribuicaoLinha>> async = ref.watch(contribuicaoMatrizProvider(filtro));
 
-    return AppScaffold(
-      title: 'Contribuições $ano',
-      body: Column(
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: TextField(
-                    controller: _searchController,
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: 'Buscar jogador (apelido ou nome)',
-                    ),
-                    onChanged: (String v) => setState(() => _busca = v),
+    return Column(
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: _searchController,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Buscar jogador (apelido ou nome)',
                   ),
+                  onChanged: (String v) => setState(() => _busca = v),
                 ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  tooltip: 'Gerar cobranças do ano',
-                  onPressed: _processando ? null : () => _gerarLote(ano),
-                  icon: const Icon(Icons.playlist_add),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                tooltip: 'Gerar cobranças do ano',
+                onPressed: _processando ? null : () => _gerarLote(ano),
+                icon: const Icon(Icons.playlist_add),
+              ),
+            ],
           ),
-          _seletorExibicao(),
-          Expanded(
-            child: async.when(
-              loading: () => const LoadingView(),
-              error: (Object error, StackTrace stackTrace) =>
-                  ErrorView(error: error, onRetry: () => ref.invalidate(contribuicaoMatrizProvider(filtro))),
-              data: (List<ContribuicaoLinha> linhas) {
-                if (linhas.isEmpty) {
-                  return const EmptyState(message: 'Nenhum jogador encontrado.');
-                }
-                final List<ContribuicaoLinha> ordenadas = ContribuicaoRegras.ordenar(linhas, _exibicao);
-                final bool exibindoNome = _exibicao == ExibicaoJogador.nome;
-                return ListView.separated(
-                  itemCount: ordenadas.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (BuildContext context, int index) {
-                    final ContribuicaoLinha linha = ordenadas[index];
-                    final String exibido = _nome(linha);
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          // Uma linha só: nome longo é cortado com "…" e nunca empurra os meses.
-                          // Segurar o nome mostra o texto completo e o outro valor.
-                          Tooltip(
-                            message: '${exibindoNome ? 'Nome' : 'Apelido'}: $exibido\n'
-                                '${exibindoNome ? 'Apelido' : 'Nome'}: '
-                                '${ContribuicaoRegras.textoAlternativo(linha, _exibicao)}',
-                            child: Text(
-                              exibido,
-                              key: ValueKey<String>('nome-${linha.jogadorId}'),
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
+        ),
+        _seletorExibicao(),
+        Expanded(
+          child: async.when(
+            loading: () => const LoadingView(),
+            error: (Object error, StackTrace stackTrace) =>
+                ErrorView(error: error, onRetry: () => ref.invalidate(contribuicaoMatrizProvider(filtro))),
+            data: (List<ContribuicaoLinha> linhas) {
+              if (linhas.isEmpty) {
+                return const EmptyState(message: 'Nenhum jogador encontrado.');
+              }
+              final List<ContribuicaoLinha> ordenadas = ContribuicaoRegras.ordenar(linhas, _exibicao);
+              final bool exibindoNome = _exibicao == ExibicaoJogador.nome;
+              return ListView.separated(
+                itemCount: ordenadas.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (BuildContext context, int index) {
+                  final ContribuicaoLinha linha = ordenadas[index];
+                  final String exibido = _nome(linha);
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        // Uma linha só: nome longo é cortado com "…" e nunca empurra os meses.
+                        // Segurar o nome mostra o texto completo e o outro valor.
+                        Tooltip(
+                          message: '${exibindoNome ? 'Nome' : 'Apelido'}: $exibido\n'
+                              '${exibindoNome ? 'Apelido' : 'Nome'}: '
+                              '${ContribuicaoRegras.textoAlternativo(linha, _exibicao)}',
+                          child: Text(
+                            exibido,
+                            key: ValueKey<String>('nome-${linha.jogadorId}'),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: List<Widget>.generate(12, (int i) {
-                              return MonthCell(
-                                mesIndex0: i,
-                                mes: linha.meses[i],
-                                onTap: () => _tocarMes(linha, i + 1, ano),
-                                onLongPress: () => _menuMes(linha, i + 1, ano),
-                              );
-                            }),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: List<Widget>.generate(12, (int i) {
+                            return MonthCell(
+                              mesIndex0: i,
+                              mes: linha.meses[i],
+                              onTap: () => _tocarMes(linha, i + 1, ano),
+                              onLongPress: () => _menuMes(linha, i + 1, ano),
+                            );
+                          }),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              );
+            },
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

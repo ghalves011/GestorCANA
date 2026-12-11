@@ -6,6 +6,7 @@ import br.com.cana.gestorcana_api.repository.EventoRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -15,22 +16,34 @@ public class EventoService {
 
     private final EventoRepository eventoRepository;
     private final JogadorRepository jogadorRepository;
+    private final RegraTemporada regraTemporada;
 
     @Autowired
-    public EventoService(EventoRepository eventoRepository, JogadorRepository jogadorRepository) {
+    public EventoService(EventoRepository eventoRepository, JogadorRepository jogadorRepository,
+            RegraTemporada regraTemporada) {
         this.eventoRepository = eventoRepository;
         this.jogadorRepository = jogadorRepository;
+        this.regraTemporada = regraTemporada;
     }
 
     /**
      * Registra o evento no banco e aplica as regras de suspensão por cartões.
+     * Temporada encerrada é somente leitura (RN02) e só os amarelos da vigente contam (RN12).
      */
+    @Transactional
     public String registrarLance(Evento e) {
         if (e == null || e.getJogadorId() == null || e.getPartidaId() == null) {
             return "Erro: Evento sem jogador ou partida vinculada.";
         }
 
-        // 1. Salva o evento no Supabase
+        // Evento já gravado: a partida em que ele está também precisa estar aberta
+        if (e.getId() != null) {
+            eventoRepository.findById(e.getId())
+                    .ifPresent(gravado -> regraTemporada.exigirPartidaAberta(gravado.getPartidaId()));
+        }
+        regraTemporada.exigirPartidaAberta(e.getPartidaId());
+
+        // 1. Salva o evento no banco
         Evento eventoSalvo = eventoRepository.save(e);
 
         if (eventoSalvo != null && eventoSalvo.getId() != null) {
@@ -38,8 +51,8 @@ public class EventoService {
 
             // 2. Regra de Suspensão Automática por 3 Amarelos
             if ("AMARELO".equals(tipo) || "CARTÃO AMARELO".equals(tipo)) {
-                int totalAmarelos = eventoRepository.countByJogadorIdAndTipo(e.getJogadorId(), "AMARELO")
-                        + eventoRepository.countByJogadorIdAndTipoEvento(e.getJogadorId(), "AMARELO");
+                long totalAmarelos = eventoRepository.contarAmarelosNaTemporada(e.getJogadorId(),
+                        regraTemporada.vigente().getId());
 
                 if (totalAmarelos >= 3) {
                     Optional<Jogador> optJ = jogadorRepository.findById(e.getJogadorId());

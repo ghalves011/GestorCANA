@@ -13,6 +13,7 @@ import br.com.cana.gestorcana_api.util.VencimentoUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -79,8 +80,9 @@ public class TemporadaService {
         return "OK";
     }
 
+    /** Da mais recente para a mais antiga (os filtros dos apps mostram nesta ordem). */
     public List<Temporada> listarTodas() {
-        return repository.findAll();
+        return repository.findAll(Sort.by(Sort.Direction.DESC, "ano"));
     }
 
     public Optional<Temporada> buscarPorId(Integer id) {
@@ -164,7 +166,7 @@ public class TemporadaService {
 
     /**
      * Encerra a temporada vigente e abre a do ano seguinte (RN03: tudo ou nada).
-     * Libera todos os suspensos (RN12). Não mexe em partidas, cartões nem contribuições:
+     * Libera todos os suspensos e zera os cartões iniciais do cadastro (RN12). Não mexe em partidas, cartões nem contribuições:
      * os cartões antigos ficam no histórico e só os da temporada vigente contam.
      */
     @Transactional
@@ -192,7 +194,9 @@ public class TemporadaService {
         repository.inserirVigenteComIdIgualAoAno(anoNovo);
 
         int liberados = jogadorRepository.liberarTodosSuspensos();
-        log.info("Virada para {}: {} jogador(es) suspenso(s) liberado(s).", anoNovo, liberados);
+        int zerados = jogadorRepository.zerarCartoesIniciais();
+        log.info("Virada para {}: {} jogador(es) suspenso(s) liberado(s), {} com cartões iniciais zerados.",
+                anoNovo, liberados, zerados);
 
         return repository.findById(anoNovo)
                 .orElseThrow(() -> new IllegalStateException("Temporada " + anoNovo + " não encontrada após a virada."));

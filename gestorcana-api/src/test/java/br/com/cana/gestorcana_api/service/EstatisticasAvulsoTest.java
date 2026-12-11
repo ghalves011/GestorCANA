@@ -60,7 +60,7 @@ class EstatisticasAvulsoTest {
 
     @BeforeEach
     void setUp() {
-        partidaService = new PartidaService(partidaRepository, jogadorRepository, null, jogadorPartidaRepository, null);
+        partidaService = new PartidaService(partidaRepository, jogadorRepository, null, jogadorPartidaRepository, null, null);
 
         // Partida 10: Azul 3 x 1 Vermelho; o visitante fez 2 dos 3 gols do Azul
         partidas.add(partida(10, 3, 1));

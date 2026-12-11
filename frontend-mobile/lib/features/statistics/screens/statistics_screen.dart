@@ -5,7 +5,8 @@ import '../../../core/widgets/app_scaffold.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_view.dart';
-import '../../matches/providers/season_provider.dart';
+import '../../matches/models/temporada.dart';
+import '../../matches/widgets/filtro_temporada.dart';
 import '../models/estatistica_row.dart';
 import '../providers/estatistica_providers.dart';
 
@@ -59,72 +60,77 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final int temporada = ref.watch(temporadaSelecionadaProvider);
+    return AppScaffold(
+      title: 'Estatísticas',
+      body: FiltroTemporada(
+        builder: (BuildContext context, Temporada temporada) => _tabela(temporada.id!),
+      ),
+    );
+  }
+
+  Widget _tabela(int temporada) {
     final AsyncValue<List<EstatisticaRow>> async = ref.watch(estatisticasPorTemporadaProvider(temporada));
 
-    return AppScaffold(
-      title: 'Estatísticas $temporada',
-      body: async.when(
-        loading: () => const LoadingView(),
-        error: (Object error, StackTrace stackTrace) => ErrorView(
-          error: error,
-          onRetry: () => ref.invalidate(estatisticasPorTemporadaProvider(temporada)),
-        ),
-        data: (List<EstatisticaRow> rows) {
-          if (rows.isEmpty) {
-            return const EmptyState(message: 'Nenhuma estatística disponível para esta temporada.');
-          }
-          final List<EstatisticaRow> sorted = _sorted(rows);
-          return SingleChildScrollView(
-            child: Scrollbar(
-              thumbVisibility: true,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: DataTable(
-                  columnSpacing: 20,
-                  horizontalMargin: 12,
-                  sortColumnIndex: _SortColumn.values.indexOf(_sortColumn),
-                  sortAscending: _ascending,
-                  columns: <DataColumn>[
-                    DataColumn(label: const Text('Apelido'), onSort: (_, __) => _onSort(_SortColumn.nome)),
-                    DataColumn(
-                      label: const Text('Gols'),
-                      numeric: true,
-                      onSort: (_, __) => _onSort(_SortColumn.gols),
-                    ),
-                    DataColumn(
-                      label: const Text('C.A.'),
-                      numeric: true,
-                      onSort: (_, __) => _onSort(_SortColumn.amarelos),
-                    ),
-                    DataColumn(
-                      label: const Text('C.V.'),
-                      numeric: true,
-                      onSort: (_, __) => _onSort(_SortColumn.vermelhos),
-                    ),
-                    DataColumn(
-                      label: const Text('Presença'),
-                      numeric: true,
-                      onSort: (_, __) => _onSort(_SortColumn.presenca),
-                    ),
-                  ],
-                  rows: sorted.map((EstatisticaRow row) {
-                    return DataRow(
-                      cells: <DataCell>[
-                        DataCell(Text(row.apelidoOuNome)),
-                        DataCell(Text(row.gols.toString())),
-                        DataCell(_CardBadge(count: row.cartaoAmarelo, color: const Color(0xFFFFCC00))),
-                        DataCell(_CardBadge(count: row.cartaoVermelho, color: const Color(0xFF8B0000))),
-                        DataCell(Text(row.presencaPercent)),
-                      ],
-                    );
-                  }).toList(),
-                ),
+    return async.when(
+      loading: () => const LoadingView(),
+      error: (Object error, StackTrace stackTrace) => ErrorView(
+        error: error,
+        onRetry: () => ref.invalidate(estatisticasPorTemporadaProvider(temporada)),
+      ),
+      data: (List<EstatisticaRow> rows) {
+        if (rows.isEmpty) {
+          return const EmptyState(message: 'Nenhuma estatística disponível para esta temporada.');
+        }
+        final List<EstatisticaRow> sorted = _sorted(rows);
+        return SingleChildScrollView(
+          child: Scrollbar(
+            thumbVisibility: true,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columnSpacing: 20,
+                horizontalMargin: 12,
+                sortColumnIndex: _SortColumn.values.indexOf(_sortColumn),
+                sortAscending: _ascending,
+                columns: <DataColumn>[
+                  DataColumn(label: const Text('Apelido'), onSort: (_, __) => _onSort(_SortColumn.nome)),
+                  DataColumn(
+                    label: const Text('Gols'),
+                    numeric: true,
+                    onSort: (_, __) => _onSort(_SortColumn.gols),
+                  ),
+                  DataColumn(
+                    label: const Text('C.A.'),
+                    numeric: true,
+                    onSort: (_, __) => _onSort(_SortColumn.amarelos),
+                  ),
+                  DataColumn(
+                    label: const Text('C.V.'),
+                    numeric: true,
+                    onSort: (_, __) => _onSort(_SortColumn.vermelhos),
+                  ),
+                  DataColumn(
+                    label: const Text('Presença'),
+                    numeric: true,
+                    onSort: (_, __) => _onSort(_SortColumn.presenca),
+                  ),
+                ],
+                rows: sorted.map((EstatisticaRow row) {
+                  return DataRow(
+                    cells: <DataCell>[
+                      DataCell(Text(row.apelidoOuNome)),
+                      DataCell(Text(row.gols.toString())),
+                      DataCell(_CardBadge(count: row.cartaoAmarelo, color: const Color(0xFFFFCC00))),
+                      DataCell(_CardBadge(count: row.cartaoVermelho, color: const Color(0xFF8B0000))),
+                      DataCell(Text(row.presencaPercent)),
+                    ],
+                  );
+                }).toList(),
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }

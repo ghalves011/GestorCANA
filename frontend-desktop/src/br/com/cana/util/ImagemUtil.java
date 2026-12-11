@@ -133,6 +133,10 @@ public class ImagemUtil {
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            if (!isEnabled()) {
+                // Sem isto o botão desabilitado ficava igual ao habilitado
+                g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.3f));
+            }
 
             float[] distribuicao = { 0.25f, 0.75f };
             Color[] cores = { COR_AZUL_GRADIENTE, COR_VERMELHO_GRADIENTE };

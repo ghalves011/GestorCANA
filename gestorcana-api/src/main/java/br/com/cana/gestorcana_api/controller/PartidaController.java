@@ -2,12 +2,16 @@ package br.com.cana.gestorcana_api.controller;
 
 import br.com.cana.gestorcana_api.entity.Jogador;
 import br.com.cana.gestorcana_api.entity.Partida;
+import br.com.cana.gestorcana_api.exception.RegraNegocioException;
 import br.com.cana.gestorcana_api.service.PartidaService;
+import br.com.cana.gestorcana_api.service.RegraTemporada;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import com.google.gson.GsonBuilder;
@@ -25,6 +29,9 @@ public class PartidaController {
     @Autowired
     private PartidaService service;
 
+    @Autowired
+    private RegraTemporada regraTemporada;
+
     private final Gson gson = new GsonBuilder()
             .registerTypeAdapter(LocalDate.class, (JsonDeserializer<LocalDate>) (json, type, context) -> {
                 String str = json.getAsString();
@@ -39,12 +46,10 @@ public class PartidaController {
                             context) -> new com.google.gson.JsonPrimitive(src.toString()))
             .create();
 
+    /** Sem "temporada", lista as partidas da vigente. */
     @GetMapping({ "", "/" })
     public List<Partida> listar(@RequestParam(required = false) Integer temporada) {
-        if (temporada != null) {
-            return service.listarPartidasDaTemporada(temporada);
-        }
-        return service.listarTodas();
+        return service.listarPartidasDaTemporada(regraTemporada.idOuVigente(temporada));
     }
 
     @GetMapping("/temporada/{temporadaId}")
@@ -121,6 +126,8 @@ public class PartidaController {
 
             boolean ok = service.finalizarEFecharPartida(partida, jsonAzul, jsonVermelho);
             return ResponseEntity.ok(ok);
+        } catch (RegraNegocioException e) {
+            throw e; // vira 409 no tratarRegraNegocio, em vez de um "false" sem explicação
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.ok(false);
@@ -223,6 +230,8 @@ public class PartidaController {
             String jsonAzul = gson.toJson(payload.get("gridAzul"));
             String jsonVermelho = gson.toJson(payload.get("gridVermelho"));
             return ResponseEntity.ok(service.editarPartida(id, partida, jsonAzul, jsonVermelho));
+        } catch (RegraNegocioException e) {
+            throw e; // vira 409 no tratarRegraNegocio, em vez de um "false" sem explicação
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.ok(false);
@@ -244,5 +253,15 @@ public class PartidaController {
                 root.get("nomeEntrandoLimpo").getAsString(),
                 root.get("timeAlvo").getAsString());
         return ResponseEntity.ok(p);
+    }
+
+    // --- Erros (só deste controller) ---
+
+    /** Regra de negócio (ex.: temporada encerrada): 409 com a mensagem em texto simples. */
+    @ExceptionHandler(RegraNegocioException.class)
+    public ResponseEntity<String> tratarRegraNegocio(RegraNegocioException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .contentType(new MediaType(MediaType.TEXT_PLAIN, java.nio.charset.StandardCharsets.UTF_8))
+                .body(e.getMessage());
     }
 }

@@ -95,6 +95,7 @@ class TemporadaServiceTest {
         InOrder liberacao = inOrder(repository, jogadorRepository);
         liberacao.verify(repository).inserirVigenteComIdIgualAoAno(2027);
         liberacao.verify(jogadorRepository).liberarTodosSuspensos();
+        liberacao.verify(jogadorRepository).zerarCartoesIniciais();
         verifyNoMoreInteractions(jogadorRepository);
         verifyNoInteractions(partidaRepository, contribuicaoRepository);
     }

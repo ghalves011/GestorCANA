@@ -10,9 +10,11 @@ import 'package:gestorcana_mobile/features/contributions/providers/contribuicao_
 import 'package:gestorcana_mobile/features/contributions/screens/contributions_screen.dart';
 import 'package:gestorcana_mobile/features/contributions/widgets/month_cell.dart';
 import 'package:gestorcana_mobile/features/contributions/screens/delinquents_screen.dart';
+import 'package:gestorcana_mobile/features/matches/providers/partida_providers.dart';
 import 'package:gestorcana_mobile/features/reports/providers/relatorio_providers.dart';
 
 import '../support/relatorios_falsos.dart';
+import '../support/temporadas_falsas.dart';
 
 const String kNomeLongo = 'Joaquim José da Silva Xavier dos Santos Oliveira Júnior';
 
@@ -46,13 +48,17 @@ class _RepoFalso extends ContribuicaoRepository {
   _RepoFalso() : super(Dio());
 
   final List<String> chamadas = <String>[];
+  final List<int> anosConsultados = <int>[];
   ApiException? erro;
 
   @override
-  Future<List<ContribuicaoLinha>> listarMatriz({required int ano, String busca = ''}) async => <ContribuicaoLinha>[
-        ContribuicaoLinha(jogadorId: 1, nome: 'Tiradentes', apelido: 'Tiradentes', nomeCompleto: kNomeLongo, meses: _meses()),
-        ContribuicaoLinha(jogadorId: 2, nome: 'Bia', apelido: 'Bia', nomeCompleto: 'Beatriz Souza', meses: _meses()),
-      ];
+  Future<List<ContribuicaoLinha>> listarMatriz({required int ano, String busca = ''}) async {
+    anosConsultados.add(ano);
+    return <ContribuicaoLinha>[
+      ContribuicaoLinha(jogadorId: 1, nome: 'Tiradentes', apelido: 'Tiradentes', nomeCompleto: kNomeLongo, meses: _meses()),
+      ContribuicaoLinha(jogadorId: 2, nome: 'Bia', apelido: 'Bia', nomeCompleto: 'Beatriz Souza', meses: _meses()),
+    ];
+  }
 
   @override
   Future<void> marcarDm({required int jogadorId, required int mes, required int ano}) async {
@@ -79,7 +85,11 @@ class _RepoFalso extends ContribuicaoRepository {
 }
 
 /// Abre a tela numa largura de celular (360 dp).
-Future<_RepoFalso> _abrir(WidgetTester tester, {Size tamanho = const Size(1080, 2400)}) async {
+Future<_RepoFalso> _abrir(
+  WidgetTester tester, {
+  Size tamanho = const Size(1080, 2400),
+  TemporadaRepositoryFalso? temporadas,
+}) async {
   tester.view.physicalSize = tamanho;
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -90,6 +100,7 @@ Future<_RepoFalso> _abrir(WidgetTester tester, {Size tamanho = const Size(1080, 
       overrides: <Override>[
         contribuicaoRepositoryProvider.overrideWithValue(repo),
         relatorioRepositoryProvider.overrideWithValue(RelatorioRepositoryFalso()),
+        temporadaRepositoryProvider.overrideWithValue(temporadas ?? TemporadaRepositoryFalso.depoisDaVirada()),
       ],
       child: const MaterialApp(home: ContributionsScreen()),
     ),
@@ -108,6 +119,34 @@ Finder _celula(int jogadorId, String mesAbrev) {
 }
 
 void main() {
+  testWidgets('Filtro: abre na vigente da API e oferece o ano seguinte, para gerar o lote', (WidgetTester tester) async {
+    final _RepoFalso repo = await _abrir(tester, temporadas: TemporadaRepositoryFalso.antesDaVirada());
+    expect(repo.anosConsultados, <int>[2026]);
+
+    await tester.tap(find.byKey(const Key('filtro-temporada')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2027').last);
+    await tester.pumpAndSettle();
+    expect(repo.anosConsultados.last, 2027);
+  });
+
+  testWidgets('Ano encerrado: sem aviso de somente leitura e com as ações liberadas', (WidgetTester tester) async {
+    final _RepoFalso repo = await _abrir(tester);
+    expect(repo.anosConsultados, <int>[2027]);
+
+    await escolherTemporada(tester, '2026 (encerrada)');
+    expect(repo.anosConsultados.last, 2026);
+    expect(find.textContaining('somente leitura'), findsNothing);
+
+    await tester.longPress(_celula(1, 'Jan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Marcar como D.M'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirmar'));
+    await tester.pumpAndSettle();
+    expect(repo.chamadas, <String>['marcarDm 1 1']);
+  });
+
   testWidgets('Seletor Apelido/Nome: padrão Apelido; nome longo cortado com "…" sem empurrar os meses',
       (WidgetTester tester) async {
     await _abrir(tester);

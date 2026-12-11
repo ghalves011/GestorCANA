@@ -5,8 +5,11 @@ import br.com.cana.gestorcana_api.entity.Partida;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
 import br.com.cana.gestorcana_api.repository.PartidaRepository;
 import br.com.cana.gestorcana_api.util.SorteioUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -15,6 +18,8 @@ import java.util.Optional;
 
 @Service
 public class PartidaService {
+
+    private static final Logger log = LoggerFactory.getLogger(PartidaService.class);
 
     @Autowired
     private PartidaRepository partidaRepository;
@@ -34,22 +39,23 @@ public class PartidaService {
     @Autowired
     private CartoesVigentesService cartoesVigentesService;
 
+    @Autowired
+    private RegraTemporada regraTemporada;
+
     public PartidaService() {
     }
 
     public PartidaService(PartidaRepository partidaRepository, JogadorRepository jogadorRepository,
             ContribuicaoService contribuicaoService,
             br.com.cana.gestorcana_api.repository.JogadorPartidaRepository jogadorPartidaRepository,
-            CartoesVigentesService cartoesVigentesService) {
+            CartoesVigentesService cartoesVigentesService,
+            RegraTemporada regraTemporada) {
         this.partidaRepository = partidaRepository;
         this.jogadorRepository = jogadorRepository;
         // this.contribuicaoService = contribuicaoService;
         this.jogadorPartidaRepository = jogadorPartidaRepository;
         this.cartoesVigentesService = cartoesVigentesService;
-    }
-
-    public List<Partida> listarTodas() {
-        return partidaRepository.findAll();
+        this.regraTemporada = regraTemporada;
     }
 
     public Optional<Partida> buscarPorId(Integer id) {
@@ -112,12 +118,37 @@ public class PartidaService {
         partida.setListaGeralPresenca(listaPresenca);
     }
 
+    @Transactional
     public boolean salvarPartida(Partida p) {
         if (p == null) {
             return false;
         }
+        definirTemporada(p);
         partidaRepository.save(p);
         return true;
+    }
+
+    /**
+     * Quem decide a temporada é a API (RF04), nunca o cliente: partida nova vai para a
+     * VIGENTE; partida já gravada fica na temporada em que está, e se ela estiver
+     * encerrada nada é alterado (RN02). Precisa rodar antes de qualquer gravação.
+     */
+    private void definirTemporada(Partida p) {
+        Integer enviada = p.getTemporadaId();
+        Optional<Partida> gravada = buscarPorId(p.getId());
+        Integer correta;
+        if (gravada.isPresent()) {
+            correta = gravada.get().getTemporadaId();
+            regraTemporada.exigirAberta(correta);
+        } else {
+            p.setId(null);
+            correta = regraTemporada.vigente().getId();
+        }
+        if (enviada != null && !enviada.equals(correta)) {
+            log.warn("Temporada {} enviada pelo cliente foi ignorada: a partida {} fica na temporada {}.",
+                    enviada, p.getId() != null ? p.getId() : "nova", correta);
+        }
+        p.setTemporadaId(correta);
     }
 
     public void trocarJogadorDeTime(Partida p, Jogador j) {
@@ -365,6 +396,10 @@ public class PartidaService {
     }
 
     public void processarLimpezaDeSuspensaoPosJogo(List<String> nomesDaArbitragem, Partida partidaAtual) {
+        // A suspensão só é cumprida em partida da temporada vigente (RN02)
+        if (partidaAtual != null && !cartoesVigentesService.partidaConta(partidaAtual.getTemporadaId())) {
+            return;
+        }
         try {
             for (String nomeRaw : nomesDaArbitragem) {
                 String nomeLimpo = obterNomeAtivo(nomeRaw);
@@ -404,7 +439,7 @@ public class PartidaService {
     public void salvarSumulaProvisoria(Partida partida, String textoSumula) {
         if (partida != null) {
             partida.setSumula(textoSumula);
-            partidaRepository.save(partida);
+            salvarPartida(partida);
         }
     }
 
@@ -420,9 +455,13 @@ public class PartidaService {
         return listaNomes;
     }
 
+    // Tudo ou nada: se algo falhar no meio, nem a partida nem a suspensão ficam pela metade.
+    @Transactional
     public boolean finalizarEFecharPartida(Partida partida, String gridAzulJson, String gridVermelhoJson) {
         if (partida == null)
             return false;
+
+        definirTemporada(partida);
 
         List<String> nomesDaArbitragem = new ArrayList<>();
         nomesDaArbitragem.add(partida.getArbitro());
@@ -440,6 +479,7 @@ public class PartidaService {
         // 2. Limpa dados antigos dessa partida para evitar duplicidade (caso o usuário
         // finalize 2 vezes)
         jogadorPartidaRepository.deleteByPartidaId(partidaSalva.getId());
+        jogadorPartidaRepository.flush();
 
         // 3. Destrincha o visual da JTable e salva os Gols/Cartões no banco para a Tela
         // de Estatísticas!
@@ -1223,6 +1263,7 @@ public class PartidaService {
         Optional<Partida> opt = partidaRepository.findById(id);
         if (opt.isEmpty()) return false;
         Partida partida = opt.get();
+        regraTemporada.exigirAberta(partida.getTemporadaId());
 
         Map<Integer, int[]> cartoesGridAntigo = somarCartoesPorJogador(partida, partida.getGridAzul(), partida.getGridVermelho());
         Map<Integer, int[]> cartoesGravados = somarCartoesGravados(jogadorPartidaRepository.findByPartidaId(id));
@@ -1306,6 +1347,7 @@ public class PartidaService {
         Optional<Partida> opt = partidaRepository.findById(id);
         if (opt.isEmpty()) return false;
         Partida partida = opt.get();
+        regraTemporada.exigirAberta(partida.getTemporadaId());
 
         Map<Integer, int[]> cartoesGravados = somarCartoesGravados(jogadorPartidaRepository.findByPartidaId(id));
 

@@ -63,6 +63,27 @@ public class TemporadaService {
         }
     }
 
+    /**
+     * Combo das Contribuições: as temporadas da API (vigente selecionada) e mais o ano
+     * seguinte à vigente, para dar para gerar o lote do próximo ano antes da virada.
+     */
+    public static void preencherComboContribuicoes(javax.swing.JComboBox<Temporada> combo) throws Exception {
+        preencherCombo(combo);
+        Integer anoVigente = null;
+        int maisNovo = Integer.MIN_VALUE;
+        for (int i = 0; i < combo.getItemCount(); i++) {
+            Temporada t = combo.getItemAt(i);
+            maisNovo = Math.max(maisNovo, t.getAno());
+            if (t.isVigente()) {
+                anoVigente = t.getAno();
+            }
+        }
+        if (anoVigente != null && maisNovo <= anoVigente) {
+            // Sem status: ainda não existe na API, aparece só como "2027"
+            combo.insertItemAt(new Temporada(anoVigente + 1, anoVigente + 1), 0);
+        }
+    }
+
     /** GET /temporadas/virada/resumo. Só leitura; não altera nada no banco. */
     public static ResumoViradaTemporada obterResumoVirada() throws Exception {
         String json = ApiClient.getOuFalha("/temporadas/virada/resumo");

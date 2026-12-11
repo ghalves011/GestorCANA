@@ -6,6 +6,7 @@ import br.com.cana.gestorcana_api.exception.RecursoNaoEncontradoException;
 import br.com.cana.gestorcana_api.exception.RegraNegocioException;
 import br.com.cana.gestorcana_api.exception.ValidacaoException;
 import br.com.cana.gestorcana_api.service.ContribuicaoService;
+import br.com.cana.gestorcana_api.service.RegraTemporada;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -32,26 +33,38 @@ import java.util.Map;
 public class ContribuicaoController {
 
     private final ContribuicaoService contribuicaoService;
+    private final RegraTemporada regraTemporada;
 
-    // Injeta o Service gerenciado pelo Spring
-    public ContribuicaoController(ContribuicaoService contribuicaoService) {
+    // Injeta os Services gerenciados pelo Spring
+    public ContribuicaoController(ContribuicaoService contribuicaoService, RegraTemporada regraTemporada) {
         this.contribuicaoService = contribuicaoService;
+        this.regraTemporada = regraTemporada;
     }
 
     /** Formato antigo (booleans), mantido para os clientes já instalados. */
     @GetMapping
     public List<Object[]> obterMatrizContribuicoes(
-            @RequestParam(required = false, defaultValue = "2026") int ano,
+            @RequestParam(required = false) Integer ano,
+            @RequestParam(required = false) Integer temporada,
             @RequestParam(required = false, defaultValue = "") String busca) {
-        return contribuicaoService.obterMatrizContribuicoes(ano, busca);
+        return contribuicaoService.obterMatrizContribuicoes(anoDaConsulta(ano, temporada), busca);
     }
 
     /** Matriz com situação (PENDENTE, PAGO, DM), desconto e valores de cada mês. */
     @GetMapping("/detalhada")
     public List<LinhaContribuicaoDTO> obterMatrizDetalhada(
-            @RequestParam(required = false, defaultValue = "2026") int ano,
+            @RequestParam(required = false) Integer ano,
+            @RequestParam(required = false) Integer temporada,
             @RequestParam(required = false, defaultValue = "") String busca) {
-        return contribuicaoService.obterMatrizDetalhada(ano, busca);
+        return contribuicaoService.obterMatrizDetalhada(anoDaConsulta(ano, temporada), busca);
+    }
+
+    /**
+     * "ano" é o parâmetro dos clientes já instalados e "temporada" o padrão das outras
+     * consultas; são o mesmo valor, porque o id da temporada é o ano. Sem nenhum, a vigente.
+     */
+    private int anoDaConsulta(Integer ano, Integer temporada) {
+        return regraTemporada.idOuVigente(ano != null ? ano : temporada);
     }
 
     /**

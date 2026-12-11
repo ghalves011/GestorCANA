@@ -227,12 +227,13 @@ public class TelaPartidaLiveView extends JFrame {
                     payload.add("gridVermelho", gson.toJsonTree(gridVermelho));
 
                     // 🌟 CORREÇÃO DE OURO: Agora ele lê a resposta REAL do servidor!
-                    String jsonResposta = ApiClient.post("/partidas/finalizar", payload.toString());
+                    String jsonResposta = ApiClient.postOuFalha("/partidas/finalizar", payload.toString());
                     sucesso = Boolean.parseBoolean(jsonResposta.trim());
 
                 } catch (Exception ex) {
-                    JOptionPane.showMessageDialog(this, "Erro ao finalizar partida na API: " + ex.getMessage(), "Erro",
-                            JOptionPane.ERROR_MESSAGE);
+                    JOptionPane.showMessageDialog(this, "Não foi possível finalizar a partida:\n" + ex.getMessage(),
+                            "Erro", JOptionPane.ERROR_MESSAGE);
+                    return;
                 }
 
                 if (sucesso) {
@@ -1104,10 +1105,10 @@ public class TelaPartidaLiveView extends JFrame {
             payload.add("gridAzul", gson.toJsonTree(coletarGrid(modelAzul)));
             payload.add("gridVermelho", gson.toJsonTree(coletarGrid(modelVermelho)));
 
-            String resp = ApiClient.put("/partidas/" + partidaObjeto.getId(), payload.toString());
+            String resp = ApiClient.putOuFalha("/partidas/" + partidaObjeto.getId(), payload.toString());
             sucesso = resp != null && Boolean.parseBoolean(resp.trim());
         } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, "Erro ao salvar alterações na API: " + ex.getMessage(), "Erro",
+            JOptionPane.showMessageDialog(this, "Não foi possível salvar as alterações:\n" + ex.getMessage(), "Erro",
                     JOptionPane.ERROR_MESSAGE);
             return;
         }

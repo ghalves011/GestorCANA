@@ -43,4 +43,11 @@ public interface JogadorRepository extends JpaRepository<Jogador, Integer> {
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE Jogador j SET j.estaSuspenso = false WHERE j.estaSuspenso = true")
     int liberarTodosSuspensos();
+
+    // Virada de temporada (RN12): os cartões iniciais do cadastro somam na suspensão, então
+    // também recomeçam do zero. Os cartões das partidas não são tocados.
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE Jogador j SET j.cAmarelosIniciais = 0, j.cVermelhosIniciais = 0 "
+            + "WHERE j.cAmarelosIniciais <> 0 OR j.cVermelhosIniciais <> 0")
+    int zerarCartoesIniciais();
 }

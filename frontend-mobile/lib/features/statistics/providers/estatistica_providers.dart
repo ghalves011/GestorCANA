@@ -8,6 +8,7 @@ final Provider<EstatisticaRepository> estatisticaRepositoryProvider = Provider<E
   (Ref ref) => EstatisticaRepository(ref.watch(dioProvider)),
 );
 
-final estatisticasPorTemporadaProvider = FutureProvider.family<List<EstatisticaRow>, int>((Ref ref, int temporada) {
+final estatisticasPorTemporadaProvider =
+    FutureProvider.autoDispose.family<List<EstatisticaRow>, int>((Ref ref, int temporada) {
   return ref.watch(estatisticaRepositoryProvider).listar(temporada: temporada);
 });
