@@ -29,16 +29,6 @@ public class FormatadorUtil {
         return String.format("AZUL %d x %d VERMELHO", a, v);
     }
 
-    public static String peso(Double p) {
-        if (p == null) return "N/A";
-        return String.format("%.1f kg", p);
-    }
-
-    public static String altura(Double a) {
-        if (a == null) return "N/A";
-        return String.format("%.2f m", a);
-    }
-
     public static String formatarMoeda(Double valor) {
         double v = valor != null ? valor : 0.0;
         NumberFormat formatoMoeda = NumberFormat.getCurrencyInstance(Locale.of("pt", "BR"));

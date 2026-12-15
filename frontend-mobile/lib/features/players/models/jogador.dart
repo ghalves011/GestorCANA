@@ -17,15 +17,10 @@ class Jogador {
     this.dataAdmissao,
     this.telefone,
     this.telefoneEmergencia,
+    this.contatoEmergencia,
     this.posicao,
     this.nivel = 50,
-    this.peDominante,
-    this.altura,
-    this.peso,
-    this.timeAnterior,
-    this.tempoExperiencia,
     this.padrinhoId,
-    this.grauRelacaoPadrinho,
     this.estaSuspenso = false,
     this.estaAutorizado = true,
     this.mensalidadeEmDia = true,
@@ -46,15 +41,12 @@ class Jogador {
   DateTime? dataAdmissao;
   String? telefone;
   String? telefoneEmergencia;
+
+  /// Quem atender no telefone de emergência (ex.: "Maria (esposa)"); até 60 caracteres.
+  String? contatoEmergencia;
   String? posicao;
   int nivel;
-  String? peDominante;
-  double? altura;
-  double? peso;
-  String? timeAnterior;
-  int? tempoExperiencia;
   int? padrinhoId;
-  String? grauRelacaoPadrinho;
   bool estaSuspenso;
   bool estaAutorizado;
   bool mensalidadeEmDia;
@@ -90,15 +82,10 @@ class Jogador {
       dataAdmissao: parseFlexibleDate(json['dataAdmissao']),
       telefone: json['telefone'] as String?,
       telefoneEmergencia: json['telefoneEmergencia'] as String?,
+      contatoEmergencia: json['contatoEmergencia'] as String?,
       posicao: json['posicao'] as String?,
       nivel: parseFlexibleInt(json['nivel'], fallback: 50),
-      peDominante: json['peDominante'] as String?,
-      altura: parseFlexibleDouble(json['altura']),
-      peso: parseFlexibleDouble(json['peso']),
-      timeAnterior: json['timeAnterior'] as String?,
-      tempoExperiencia: json['tempoExperiencia'] as int?,
       padrinhoId: json['padrinhoId'] as int?,
-      grauRelacaoPadrinho: json['grauRelacaoPadrinho'] as String?,
       estaSuspenso: parseFlexibleBool(json['estaSuspenso']),
       estaAutorizado: json['estaAutorizado'] == null ? true : parseFlexibleBool(json['estaAutorizado']),
       mensalidadeEmDia: json['mensalidadeEmDia'] == null ? true : parseFlexibleBool(json['mensalidadeEmDia']),
@@ -122,15 +109,12 @@ class Jogador {
       'dataAdmissao': toDateOnlyString(dataAdmissao),
       'telefone': telefone,
       'telefoneEmergencia': telefoneEmergencia,
+      // Sempre manda a chave: "" quando vazio. Sem a chave (ou null) a API mantém
+      // o contato que está no banco; "" é o que limpa.
+      'contatoEmergencia': contatoEmergencia ?? '',
       'posicao': posicao,
       'nivel': nivel,
-      'peDominante': peDominante,
-      'altura': altura,
-      'peso': peso,
-      'timeAnterior': timeAnterior,
-      'tempoExperiencia': tempoExperiencia,
       'padrinhoId': padrinhoId,
-      'grauRelacaoPadrinho': grauRelacaoPadrinho,
       'estaSuspenso': estaSuspenso,
       'estaAutorizado': estaAutorizado,
       'mensalidadeEmDia': mensalidadeEmDia,

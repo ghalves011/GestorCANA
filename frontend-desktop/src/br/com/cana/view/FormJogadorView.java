@@ -16,20 +16,22 @@ public class FormJogadorView extends JFrame {
     // Toolbar
     private JButton btnGravar, btnCancelar, btnAlterar, btnNovo, btnExcluir, btnReativar, btnPesquisa;
 
-    // Aba 1 - Infos Pessoais
+    /** Tamanho máximo do contato de emergência (a API recusa acima disso). */
+    private static final int MAX_CONTATO_EMERGENCIA = 60;
+
+    // Aba 1 - Dados pessoais
     private JTextField txtNome, txtApelido, txtLogradouro, txtNum, txtComplemento, txtBairro, txtCidade, txtUF;
     private JFormattedTextField txtDataNasc, txtCPF, txtRG, txtTelefone, txtTelEmergencia, txtCEP;
+    private JTextField txtContatoEmergencia;
 
-    // Aba 2 - Infos Esportivas
-    private JComboBox<String> cbPosicao, cbPeDominante;
-    private JTextField txtTimeAnterior;
-    private JSpinner spNivel, spAltura, spPeso, spNumCamisa, spTempoExp;
+    // Aba 2 - Dados do grupo
+    private JComboBox<String> cbPosicao;
+    private JSpinner spNivel, spNumCamisa;
     // Novatos ainda não têm número de camisa definido; o spinner sozinho não
     // consegue representar "vazio", então este checkbox controla se
     // numCamisa é gravado como null.
     private JCheckBox chkSemNumeroCamisa;
     private JComboBox<Jogador> cbPadrinho;
-    private JTextField txtGrauRelacao;
     private JFormattedTextField txtDataAdmissao;
 
     public FormJogadorView() {
@@ -48,8 +50,8 @@ public class FormJogadorView extends JFrame {
         UIManager.put("CheckBox.focus", new Color(0, 0, 0, 0));
         UIManager.put("RadioButton.focus", new Color(0, 0, 0, 0));
         JTabbedPane abas = new JTabbedPane();
-        abas.addTab("Infos Pessoais", criarPainelPessoais());
-        abas.addTab("Infos Esportivas", criarPainelEsportivas());
+        abas.addTab("Dados pessoais", criarPainelPessoais());
+        abas.addTab("Dados do grupo", criarPainelGrupo());
 
         add(abas, BorderLayout.CENTER);
 
@@ -97,34 +99,40 @@ public class FormJogadorView extends JFrame {
         gbc.insets = new Insets(12, 10, 2, 10);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        // Linha 1: Nome, Apelido, Data Nasc
+        // RF07: grade de 4 colunas, em grupos (dados pessoais, contato e emergência, endereço),
+        // sem buracos. As linhas pares de adicionarCampo são os rótulos; os títulos de
+        // grupo usam a linha de rótulo de uma linha "vazia" (0, 3 e 5).
+        txtDataAdmissao = criarCampoFormatado("##/##/####");
+
+        // Dados pessoais: Nome, Apelido, Data de nascimento / CPF, RG
+        adicionarTitulo(p, "Dados pessoais", gbc, 0);
         txtNome = new JTextField(30);
         txtApelido = new JTextField(15);
         txtDataNasc = criarCampoFormatado("##/##/####");
-        txtDataAdmissao = criarCampoFormatado("##/##/####");
-
-        adicionarCampo(p, "Nome", txtNome, gbc, 0, 0, 2);
-        adicionarCampo(p, "Apelido", txtApelido, gbc, 0, 2, 1);
-        adicionarCampo(p, "Data de nasc.", txtDataNasc, gbc, 0, 3, 1);
-
-        // Linha 2: CPF, RG, Telefone, Emergência
         txtCPF = criarCampoFormatado("###.###.###-##");
         txtRG = new JFormattedTextField();
+
+        adicionarCampo(p, "Nome", txtNome, gbc, 1, 0, 2);
+        adicionarCampo(p, "Apelido", txtApelido, gbc, 1, 2, 1);
+        adicionarCampo(p, "Data de nasc.", txtDataNasc, gbc, 1, 3, 1);
+        adicionarCampo(p, "CPF", txtCPF, gbc, 2, 0, 2);
+        adicionarCampo(p, "RG", txtRG, gbc, 2, 2, 2);
+
+        // Contato e emergência: telefone de emergência e contato de emergência lado a lado
+        adicionarTitulo(p, "Contato e emergência", gbc, 3);
         txtTelefone = criarCampoFormatado("(##) #####-####");
         txtTelEmergencia = criarCampoFormatado("(##) #####-####");
+        txtContatoEmergencia = new JTextField();
+        limitarTamanho(txtContatoEmergencia, MAX_CONTATO_EMERGENCIA);
+        txtContatoEmergencia.setToolTipText("Opcional. Ex.: Esposa, Mãe, Maria (esposa). Até "
+                + MAX_CONTATO_EMERGENCIA + " caracteres.");
 
-        adicionarCampo(p, "CPF", txtCPF, gbc, 1, 0, 1);
-        adicionarCampo(p, "RG", txtRG, gbc, 1, 1, 1);
-        adicionarCampo(p, "Telefone/cel", txtTelefone, gbc, 1, 2, 1);
-        adicionarCampo(p, "Telefone emergência", txtTelEmergencia, gbc, 1, 3, 1);
+        adicionarCampo(p, "Telefone/cel", txtTelefone, gbc, 4, 0, 1);
+        adicionarCampo(p, "Telefone emergência", txtTelEmergencia, gbc, 4, 1, 1);
+        adicionarCampo(p, "Contato de emergência", txtContatoEmergencia, gbc, 4, 2, 2);
 
-        // Separador Endereço
-        gbc.gridy = 4;
-        gbc.gridx = 0;
-        gbc.gridwidth = 4;
-        p.add(new JLabel("<html><br><b>Endereço residencial:</b><br></html>"), gbc);
-
-        // Linha 3: CEP, Logradouro, Num, Complemento
+        // Endereço residencial: CEP, Logradouro, Num, Complemento / Bairro, Cidade, UF
+        adicionarTitulo(p, "Endereço residencial", gbc, 5);
         txtCEP = criarCampoFormatado("#####-###");
         txtCEP.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override
@@ -136,24 +144,24 @@ public class FormJogadorView extends JFrame {
         txtNum = new JTextField(5);
         txtComplemento = new JTextField();
 
-        adicionarCampo(p, "CEP", txtCEP, gbc, 3, 0, 1);
-        adicionarCampo(p, "Logradouro", txtLogradouro, gbc, 3, 1, 1);
-        adicionarCampo(p, "Num", txtNum, gbc, 3, 2, 1);
-        adicionarCampo(p, "Complemento", txtComplemento, gbc, 3, 3, 1);
+        adicionarCampo(p, "CEP", txtCEP, gbc, 6, 0, 1);
+        adicionarCampo(p, "Logradouro", txtLogradouro, gbc, 6, 1, 1);
+        adicionarCampo(p, "Num", txtNum, gbc, 6, 2, 1);
+        adicionarCampo(p, "Complemento", txtComplemento, gbc, 6, 3, 1);
 
-        // Linha 4: Bairro, Cidade, UF
         txtBairro = new JTextField();
         txtCidade = new JTextField();
         txtUF = criarCampoFormatado("UU");
 
-        adicionarCampo(p, "Bairro", txtBairro, gbc, 4, 0, 1);
-        adicionarCampo(p, "Cidade", txtCidade, gbc, 4, 1, 2);
-        adicionarCampo(p, "UF", txtUF, gbc, 4, 3, 1);
+        adicionarCampo(p, "Bairro", txtBairro, gbc, 7, 0, 1);
+        adicionarCampo(p, "Cidade", txtCidade, gbc, 7, 1, 2);
+        adicionarCampo(p, "UF", txtUF, gbc, 7, 3, 1);
 
         return p;
     }
 
-    private JPanel criarPainelEsportivas() {
+    /** Dados do grupo: Posição, Nível, Nº da camisa / Data de admissão, Padrinho. */
+    private JPanel criarPainelGrupo() {
         JPanel p = new JPanel(new GridBagLayout());
         p.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
         GridBagConstraints gbc = new GridBagConstraints();
@@ -162,27 +170,12 @@ public class FormJogadorView extends JFrame {
 
         cbPosicao = new JComboBox<>(new String[] { "Goleiro", "Zagueiro", "Lateral", "Volante", "Meia", "Atacante" });
         cbPosicao.setFocusable(false);
-        cbPeDominante = new JComboBox<>(new String[] { "Destro", "Canhoto", "Ambidestro" });
-        cbPeDominante.setFocusable(false);
-        spAltura = new JSpinner(new SpinnerNumberModel(1.75, 0.50, 2.50, 0.01));
-        spPeso = new JSpinner(new SpinnerNumberModel(75.0, 30.0, 200.0, 0.1));
 
         cbPadrinho = new JComboBox<>();
-        txtGrauRelacao = new JTextField();
         carregarPadrinhos();
 
-        adicionarCampo(p, "Posição", cbPosicao, gbc, 0, 0, 1);
-        adicionarCampo(p, "Pé dominante", cbPeDominante, gbc, 0, 1, 1);
-        adicionarCampo(p, "Altura (m)", spAltura, gbc, 0, 2, 1);
-        adicionarCampo(p, "Peso (kg)", spPeso, gbc, 0, 3, 1);
-        adicionarCampo(p, "Padrinho (Membro do CANA)", cbPadrinho, gbc, 2, 0, 2);
-        adicionarCampo(p, "Grau de relação", txtGrauRelacao, gbc, 2, 2, 1);
-        adicionarCampo(p, "Data de admissão *", txtDataAdmissao, gbc, 2, 3, 1);
-
         spNivel = new JSpinner(new SpinnerNumberModel(50, 1, 100, 1));
-        txtTimeAnterior = new JTextField();
         spNumCamisa = new JSpinner(new SpinnerNumberModel(10, 1, 999, 1));
-        spTempoExp = new JSpinner(new SpinnerNumberModel(0, 0, 99, 1));
 
         chkSemNumeroCamisa = new JCheckBox("Sem número");
         chkSemNumeroCamisa.setToolTipText("Marque para novatos que ainda não têm número de camisa definido.");
@@ -193,10 +186,18 @@ public class FormJogadorView extends JFrame {
         painelNumCamisa.add(spNumCamisa, BorderLayout.CENTER);
         painelNumCamisa.add(chkSemNumeroCamisa, BorderLayout.EAST);
 
-        adicionarCampo(p, "Nível (1-100)", spNivel, gbc, 1, 0, 1);
-        adicionarCampo(p, "Time anterior", txtTimeAnterior, gbc, 1, 1, 1);
-        adicionarCampo(p, "Num da camisa", painelNumCamisa, gbc, 1, 2, 1);
-        adicionarCampo(p, "Tempo experiência (anos)", spTempoExp, gbc, 1, 3, 1);
+        adicionarCampo(p, "Posição", cbPosicao, gbc, 0, 0, 1);
+        adicionarCampo(p, "Nível (1-100)", spNivel, gbc, 0, 1, 1);
+        adicionarCampo(p, "Num da camisa", painelNumCamisa, gbc, 0, 2, 2);
+        adicionarCampo(p, "Data de admissão *", txtDataAdmissao, gbc, 1, 0, 1);
+        adicionarCampo(p, "Padrinho (Membro do CANA)", cbPadrinho, gbc, 1, 1, 3);
+
+        // Empurra os campos para o topo da aba (sem isto a grade fica centralizada na vertical)
+        GridBagConstraints resto = new GridBagConstraints();
+        resto.gridx = 0;
+        resto.gridy = 4;
+        resto.weighty = 1.0;
+        p.add(Box.createGlue(), resto);
 
         return p;
     }
@@ -396,6 +397,9 @@ public class FormJogadorView extends JFrame {
         jogadorAtual.setRg(txtRG.getText().trim());
         jogadorAtual.setTelefone(txtTelefone.getText());
         jogadorAtual.setTelefoneEmergencia(txtTelEmergencia.getText());
+        // Sempre manda a chave: "" quando vazio (a API grava null). Se fosse null, o Gson
+        // omitiria a chave e a API manteria o contato antigo em vez de limpar.
+        jogadorAtual.setContatoEmergencia(txtContatoEmergencia.getText().trim());
 
         // 2. ENDEREÇO (Acessando o objeto interno)
         Endereco end = jogadorAtual.getEndereco();
@@ -411,20 +415,15 @@ public class FormJogadorView extends JFrame {
         end.setCidade(txtCidade.getText().trim());
         end.setEstado(txtUF.getText().trim());
 
-        // 3. INFORMAÇÕES ESPORTIVAS (ComboBoxes)
+        // 3. DADOS DO GRUPO
         jogadorAtual.setPosicao(cbPosicao.getSelectedItem().toString());
-        jogadorAtual.setPeDominante(cbPeDominante.getSelectedItem().toString());
-        jogadorAtual.setTimeAnterior(txtTimeAnterior.getText().trim());
 
         // 4. VALIDAÇÃO DOS SPINNERS (O "Pulo do Gato" para não travar no número 11)
         try {
-            spAltura.commitEdit();
-            spPeso.commitEdit();
             spNivel.commitEdit();
             if (spNumCamisa.isEnabled()) {
                 spNumCamisa.commitEdit();
             }
-            spTempoExp.commitEdit();
         } catch (java.text.ParseException e) {
             // Se o usuário digitar algo inválido, o Java ignora e mantém o último valor
             // válido
@@ -433,13 +432,9 @@ public class FormJogadorView extends JFrame {
 
         // Agora sim, pega os valores (se o usuário digitou algo inválido, ele vai usar
         // o último valor válido, evitando travar a tela)
-        jogadorAtual.setAltura(Double.parseDouble(spAltura.getValue().toString()));
-        jogadorAtual.setPeso(Double.parseDouble(spPeso.getValue().toString()));
-
         jogadorAtual.setNivel(((Number) spNivel.getValue()).intValue());
         jogadorAtual.setNumCamisa(
                 chkSemNumeroCamisa.isSelected() ? null : ((Number) spNumCamisa.getValue()).intValue());
-        jogadorAtual.setTempoExperiencia(((Number) spTempoExp.getValue()).intValue());
 
         // 5. REGRA DO PADRINHO
         Jogador padrinhoSelecionado = (Jogador) cbPadrinho.getSelectedItem();
@@ -448,7 +443,6 @@ public class FormJogadorView extends JFrame {
         } else {
             jogadorAtual.setPadrinhoId(null); // Usar null se não houver padrinho
         }
-        jogadorAtual.setGrauRelacaoPadrinho(txtGrauRelacao.getText().trim());
     }
 
     /**
@@ -478,6 +472,7 @@ public class FormJogadorView extends JFrame {
         txtRG.setText(jogadorAtual.getRg());
         preencherMascarado(txtTelefone, jogadorAtual.getTelefone());
         preencherMascarado(txtTelEmergencia, jogadorAtual.getTelefoneEmergencia());
+        txtContatoEmergencia.setText(jogadorAtual.getContatoEmergencia());
 
         Endereco end = jogadorAtual.getEndereco();
         if (end != null) {
@@ -491,23 +486,13 @@ public class FormJogadorView extends JFrame {
         }
 
         selecionarItem(cbPosicao, jogadorAtual.getPosicao());
-        String pe = jogadorAtual.getPeDominante();
-        // O mobile grava "DIREITO"/"ESQUERDO"; aqui usamos "Destro"/"Canhoto".
-        if ("DIREITO".equalsIgnoreCase(pe)) pe = "Destro";
-        else if ("ESQUERDO".equalsIgnoreCase(pe)) pe = "Canhoto";
-        selecionarItem(cbPeDominante, pe);
-        spAltura.setValue(jogadorAtual.getAltura());
-        spPeso.setValue(jogadorAtual.getPeso());
         spNivel.setValue(jogadorAtual.getNivel());
-        txtTimeAnterior.setText(jogadorAtual.getTimeAnterior());
         Integer numCamisaAtual = jogadorAtual.getNumCamisa();
         chkSemNumeroCamisa.setSelected(numCamisaAtual == null);
         spNumCamisa.setEnabled(numCamisaAtual != null);
         // SpinnerNumberModel não aceita null — mantém o spinner num valor
         // válido (mas desabilitado/ignorado) quando o jogador não tem número.
         spNumCamisa.setValue(numCamisaAtual != null ? numCamisaAtual : 10);
-        spTempoExp.setValue(jogadorAtual.getTempoExperiencia());
-        txtGrauRelacao.setText(jogadorAtual.getGrauRelacaoPadrinho());
 
         if (jogadorAtual.getPadrinhoId() != null && jogadorAtual.getPadrinhoId() > 0) {
             for (int i = 0; i < cbPadrinho.getItemCount(); i++) {
@@ -554,6 +539,45 @@ public class FormJogadorView extends JFrame {
 
         // Reset importante para o próximo campo não herdar a altura extra
         gbc.ipady = 0;
+    }
+
+    /** Título de grupo (em negrito) ocupando a linha de rótulo "y" nas 4 colunas. */
+    private void adicionarTitulo(JPanel p, String titulo, GridBagConstraints gbc, int y) {
+        gbc.gridy = y * 2;
+        gbc.gridx = 0;
+        gbc.gridwidth = 4;
+        gbc.weightx = 1.0;
+        gbc.insets = new Insets(y == 0 ? 0 : 10, 10, 0, 10);
+        JLabel label = new JLabel(titulo);
+        label.setFont(label.getFont().deriveFont(Font.BOLD));
+        p.add(label, gbc);
+    }
+
+    /** Impede digitar ou colar além de "maximo" caracteres no campo. */
+    private static void limitarTamanho(JTextField campo, int maximo) {
+        ((javax.swing.text.AbstractDocument) campo.getDocument()).setDocumentFilter(
+                new javax.swing.text.DocumentFilter() {
+                    @Override
+                    public void insertString(FilterBypass fb, int offset, String texto,
+                            javax.swing.text.AttributeSet attr) throws javax.swing.text.BadLocationException {
+                        replace(fb, offset, 0, texto, attr);
+                    }
+
+                    @Override
+                    public void replace(FilterBypass fb, int offset, int tamanho, String texto,
+                            javax.swing.text.AttributeSet attr) throws javax.swing.text.BadLocationException {
+                        if (texto == null) {
+                            texto = "";
+                        }
+                        int cabe = maximo - (fb.getDocument().getLength() - tamanho);
+                        if (cabe <= 0) {
+                            texto = "";
+                        } else if (texto.length() > cabe) {
+                            texto = texto.substring(0, cabe);
+                        }
+                        super.replace(fb, offset, tamanho, texto, attr);
+                    }
+                });
     }
 
     private JButton criarBotaoToolbar(String texto) {
@@ -652,11 +676,11 @@ public class FormJogadorView extends JFrame {
             if (c instanceof JTextField) {
                 ((JTextField) c).setText("");
             }
-            // Reseta as seleções dos ComboBox (Posição, Pé Dominante)
+            // Reseta as seleções dos ComboBox (Posição, Padrinho)
             else if (c instanceof JComboBox) {
                 ((JComboBox<?>) c).setSelectedIndex(0);
             }
-            // Reseta os Spinners (Nível, Peso, Altura) para o valor mínimo
+            // Reseta os Spinners (Nível, Num da camisa) para o valor mínimo
             else if (c instanceof JSpinner) {
                 JSpinner spinner = (JSpinner) c;
                 spinner.setValue(((SpinnerNumberModel) spinner.getModel()).getMinimum());

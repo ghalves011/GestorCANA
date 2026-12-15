@@ -12,8 +12,4 @@ class CurrencyFormatUtils {
   static String formatarReferencia(int mes, int ano) {
     return '${mes.toString().padLeft(2, '0')}/$ano';
   }
-
-  static String formatarAltura(double? altura) => altura == null ? '-' : '${altura.toStringAsFixed(2)} m';
-
-  static String formatarPeso(double? peso) => peso == null ? '-' : '${peso.toStringAsFixed(1)} kg';
 }

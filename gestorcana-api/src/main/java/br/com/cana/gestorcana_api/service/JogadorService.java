@@ -56,6 +56,9 @@ public class JogadorService {
     @Autowired
     private ContribuicaoService contribuicaoService;
 
+    /** Tamanho máximo do contato de emergência (coluna jogador.contatoemergencia). */
+    public static final int MAX_CONTATO_EMERGENCIA = 60;
+
     // "Hoje" no horário do Brasil (o servidor roda em UTC); os testes trocam o relógio.
     private Clock relogio = Clock.system(ZoneId.of("America/Sao_Paulo"));
 
@@ -83,6 +86,8 @@ public class JogadorService {
         }
 
         j.setNome(TextoUtil.normalizar(j.getNome()));
+        // Cadastro novo: null, "" ou só espaços gravam null
+        j.setContatoEmergencia(normalizarContatoEmergencia(j.getContatoEmergencia()));
         j.setAtivo(true); // só jogadores ativos aparecem para cadastro/edição
         normalizarEndereco(j.getEndereco());
 
@@ -122,6 +127,14 @@ public class JogadorService {
         // Os apps não mandam "ativo": mantém o que está no banco (reativar é pelo
         // endpoint próprio, não por edição)
         j.setAtivo(anterior.map(Jogador::getAtivo).orElse(true));
+        // Clientes antigos (APK 1.0.10, desktop antigo) não conhecem o contatoEmergencia:
+        // sem a chave (ou com null), mantém o que está no banco. Para limpar, os clientes
+        // novos mandam "" (vazio ou só espaços grava null).
+        if (j.getContatoEmergencia() == null) {
+            j.setContatoEmergencia(anterior.map(Jogador::getContatoEmergencia).orElse(null));
+        } else {
+            j.setContatoEmergencia(normalizarContatoEmergencia(j.getContatoEmergencia()));
+        }
         normalizarEndereco(j.getEndereco());
 
         try {
@@ -303,8 +316,21 @@ public class JogadorService {
         if (j.getDataAdmissao() == null) {
             return "A data de admissão é obrigatória.";
         }
+        String contato = normalizarContatoEmergencia(j.getContatoEmergencia());
+        if (contato != null && contato.length() > MAX_CONTATO_EMERGENCIA) {
+            return "O contato de emergência deve ter no máximo " + MAX_CONTATO_EMERGENCIA + " caracteres.";
+        }
 
         return validarEndereco(j.getEndereco());
+    }
+
+    /** Tira os espaços das pontas; texto vazio (ou só espaços) vira null. */
+    static String normalizarContatoEmergencia(String contato) {
+        if (contato == null) {
+            return null;
+        }
+        String texto = contato.trim();
+        return texto.isEmpty() ? null : texto;
     }
 
     private void normalizarEndereco(Endereco e) {

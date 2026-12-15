@@ -40,7 +40,6 @@ class _PlayerFormScreenState extends ConsumerState<PlayerFormScreen> with Single
   bool _loadingInicial = false;
   bool _salvando = false;
   String? _posicao;
-  String? _peDominante;
   int? _padrinhoId;
 
   @override
@@ -66,12 +65,10 @@ class _PlayerFormScreenState extends ConsumerState<PlayerFormScreen> with Single
   void _preencherFormComJogador(Jogador jogador) {
     _jogadorAtual = jogador;
     _controllers.preencherDe(jogador);
-    // Normaliza posicao/peDominante antes de alimentar os dropdowns: registros
-    // antigos (criados pelo desktop) usam grafia/vocabulário diferente
-    // ("Meia" vs "MEIA", "Destro" vs "DIREITO") e um valor sem correspondência
-    // exata em kPosicoes/kPesDominantes derruba o DropdownButtonFormField.
+    // Normaliza a posição antes de alimentar o dropdown: registros antigos
+    // (criados pelo desktop) usam outra grafia ("Meia" vs "MEIA") e um valor sem
+    // correspondência exata em kPosicoes derruba o DropdownButtonFormField.
     _posicao = normalizarValorDropdown(jogador.posicao, kPosicoes);
-    _peDominante = normalizarValorDropdown(jogador.peDominante, kPesDominantes, kPeDominanteSinonimos);
     _padrinhoId = jogador.padrinhoId;
   }
 
@@ -217,7 +214,6 @@ class _PlayerFormScreenState extends ConsumerState<PlayerFormScreen> with Single
 
     final Jogador jogador = _controllers.escreverEm(_jogadorAtual)
       ..posicao = _posicao
-      ..peDominante = _peDominante
       ..padrinhoId = _padrinhoId;
 
     setState(() => _salvando = true);
@@ -270,8 +266,8 @@ class _PlayerFormScreenState extends ConsumerState<PlayerFormScreen> with Single
         bottom: TabBar(
           controller: _tabController,
           tabs: const <Tab>[
-            Tab(text: 'Infos Pessoais'),
-            Tab(text: 'Infos Esportivas'),
+            Tab(text: 'Dados pessoais'),
+            Tab(text: 'Dados do grupo'),
           ],
         ),
       ),
@@ -288,8 +284,6 @@ class _PlayerFormScreenState extends ConsumerState<PlayerFormScreen> with Single
                     enabled: !_locked,
                     posicao: _posicao,
                     onPosicaoChanged: (String? v) => setState(() => _posicao = v),
-                    peDominante: _peDominante,
-                    onPeDominanteChanged: (String? v) => setState(() => _peDominante = v),
                     jogadores: const <Jogador>[],
                     currentPlayerId: _jogadorAtual.id,
                     padrinhoId: _padrinhoId,
@@ -300,8 +294,6 @@ class _PlayerFormScreenState extends ConsumerState<PlayerFormScreen> with Single
                     enabled: !_locked,
                     posicao: _posicao,
                     onPosicaoChanged: (String? v) => setState(() => _posicao = v),
-                    peDominante: _peDominante,
-                    onPeDominanteChanged: (String? v) => setState(() => _peDominante = v),
                     jogadores: todos,
                     currentPlayerId: _jogadorAtual.id,
                     padrinhoId: _padrinhoId,

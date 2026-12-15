@@ -17,6 +17,7 @@ class PlayerFormControllers {
         rg = TextEditingController(),
         telefone = TextEditingController(),
         telefoneEmergencia = TextEditingController(),
+        contatoEmergencia = TextEditingController(),
         logradouro = TextEditingController(),
         numero = TextEditingController(),
         complemento = TextEditingController(),
@@ -24,13 +25,8 @@ class PlayerFormControllers {
         cidade = TextEditingController(),
         estado = TextEditingController(),
         cep = TextEditingController(),
-        timeAnterior = TextEditingController(),
-        tempoExperiencia = TextEditingController(),
-        grauRelacaoPadrinho = TextEditingController(),
         nivel = TextEditingController(text: '50'),
-        numCamisa = TextEditingController(),
-        altura = TextEditingController(),
-        peso = TextEditingController();
+        numCamisa = TextEditingController();
 
   final TextEditingController nome;
   final TextEditingController apelido;
@@ -40,6 +36,7 @@ class PlayerFormControllers {
   final TextEditingController rg;
   final TextEditingController telefone;
   final TextEditingController telefoneEmergencia;
+  final TextEditingController contatoEmergencia;
   final TextEditingController logradouro;
   final TextEditingController numero;
   final TextEditingController complemento;
@@ -47,13 +44,8 @@ class PlayerFormControllers {
   final TextEditingController cidade;
   final TextEditingController estado;
   final TextEditingController cep;
-  final TextEditingController timeAnterior;
-  final TextEditingController tempoExperiencia;
-  final TextEditingController grauRelacaoPadrinho;
   final TextEditingController nivel;
   final TextEditingController numCamisa;
-  final TextEditingController altura;
-  final TextEditingController peso;
 
   /// Strips non-digits and clamps to [maxLen]. Legacy records can have a
   /// phone/CEP value already at (or past) the length the field's
@@ -78,6 +70,7 @@ class PlayerFormControllers {
     rg.text = jogador.rg ?? '';
     telefone.text = _digitsClamped(jogador.telefone, 11);
     telefoneEmergencia.text = _digitsClamped(jogador.telefoneEmergencia, 11);
+    contatoEmergencia.text = jogador.contatoEmergencia ?? '';
     logradouro.text = jogador.endereco.logradouro ?? '';
     numero.text = jogador.endereco.numero ?? '';
     complemento.text = jogador.endereco.complemento ?? '';
@@ -85,13 +78,8 @@ class PlayerFormControllers {
     cidade.text = jogador.endereco.cidade ?? '';
     estado.text = jogador.endereco.estado ?? '';
     cep.text = _digitsClamped(jogador.endereco.cep, 8);
-    timeAnterior.text = jogador.timeAnterior ?? '';
-    tempoExperiencia.text = jogador.tempoExperiencia?.toString() ?? '';
-    grauRelacaoPadrinho.text = jogador.grauRelacaoPadrinho ?? '';
     nivel.text = jogador.nivel.toString();
     numCamisa.text = jogador.numCamisa?.toString() ?? '';
-    altura.text = jogador.altura?.toString() ?? '';
-    peso.text = jogador.peso?.toString() ?? '';
   }
 
   void limpar() {
@@ -104,6 +92,7 @@ class PlayerFormControllers {
       rg,
       telefone,
       telefoneEmergencia,
+      contatoEmergencia,
       logradouro,
       numero,
       complemento,
@@ -111,12 +100,7 @@ class PlayerFormControllers {
       cidade,
       estado,
       cep,
-      timeAnterior,
-      tempoExperiencia,
-      grauRelacaoPadrinho,
       numCamisa,
-      altura,
-      peso,
     ]) {
       c.clear();
     }
@@ -135,13 +119,11 @@ class PlayerFormControllers {
       ..rg = rg.text.trim().isEmpty ? null : rg.text.trim()
       ..telefone = telefone.text.trim().isEmpty ? null : telefone.text.trim()
       ..telefoneEmergencia = telefoneEmergencia.text.trim().isEmpty ? null : telefoneEmergencia.text.trim()
-      ..timeAnterior = timeAnterior.text.trim().isEmpty ? null : timeAnterior.text.trim()
-      ..tempoExperiencia = int.tryParse(tempoExperiencia.text.trim())
-      ..grauRelacaoPadrinho = grauRelacaoPadrinho.text.trim().isEmpty ? null : grauRelacaoPadrinho.text.trim()
+      // Vazio fica "" (não null): a API só limpa o contato quando recebe "";
+      // sem a chave ela mantém o valor do banco (compatibilidade com o APK 1.0.10).
+      ..contatoEmergencia = contatoEmergencia.text.trim()
       ..nivel = int.tryParse(nivel.text.trim()) ?? 50
-      ..numCamisa = int.tryParse(numCamisa.text.trim())
-      ..altura = double.tryParse(altura.text.trim().replaceAll(',', '.'))
-      ..peso = double.tryParse(peso.text.trim().replaceAll(',', '.'));
+      ..numCamisa = int.tryParse(numCamisa.text.trim());
 
     jogador.endereco
       ..logradouro = logradouro.text.trim()
@@ -165,6 +147,7 @@ class PlayerFormControllers {
       rg,
       telefone,
       telefoneEmergencia,
+      contatoEmergencia,
       logradouro,
       numero,
       complemento,
@@ -172,13 +155,8 @@ class PlayerFormControllers {
       cidade,
       estado,
       cep,
-      timeAnterior,
-      tempoExperiencia,
-      grauRelacaoPadrinho,
       nivel,
       numCamisa,
-      altura,
-      peso,
     ]) {
       c.dispose();
     }

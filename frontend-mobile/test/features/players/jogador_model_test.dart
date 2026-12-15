@@ -52,6 +52,52 @@ void main() {
     });
   });
 
+  group('RF06: campos removidos e contato de emergência', () {
+    test('lê o contatoEmergencia e tolera o JSON sem ele (API antiga)', () {
+      final Jogador com = Jogador.fromJson(<String, dynamic>{'nome': 'A', 'contatoEmergencia': 'Maria (esposa)'});
+      expect(com.contatoEmergencia, 'Maria (esposa)');
+
+      final Jogador sem = Jogador.fromJson(<String, dynamic>{'nome': 'B'});
+      expect(sem.contatoEmergencia, isNull);
+    });
+
+    test('ignora os 6 campos removidos se a API ainda mandar', () {
+      final Jogador jogador = Jogador.fromJson(<String, dynamic>{
+        'nome': 'C',
+        'peDominante': 'DIREITO',
+        'altura': 1.8,
+        'peso': 80,
+        'timeAnterior': 'X',
+        'tempoExperiencia': 3,
+        'grauRelacaoPadrinho': 'Primo',
+      });
+      expect(jogador.nome, 'C');
+    });
+
+    test('toJson sempre manda contatoEmergencia ("" quando vazio) e não manda os campos removidos', () {
+      final Map<String, dynamic> vazio = (Jogador.novo()..nome = 'D').toJson();
+      expect(vazio.containsKey('contatoEmergencia'), isTrue);
+      expect(vazio['contatoEmergencia'], '');
+
+      final Map<String, dynamic> preenchido = (Jogador.novo()
+            ..nome = 'E'
+            ..contatoEmergencia = 'Mãe')
+          .toJson();
+      expect(preenchido['contatoEmergencia'], 'Mãe');
+
+      for (final String removido in <String>[
+        'peDominante',
+        'altura',
+        'peso',
+        'timeAnterior',
+        'tempoExperiencia',
+        'grauRelacaoPadrinho',
+      ]) {
+        expect(vazio.containsKey(removido), isFalse, reason: removido);
+      }
+    });
+  });
+
   group('Jogador.toJson round trip', () {
     test('serializes dates back to yyyy-MM-dd', () {
       final Jogador jogador = Jogador.novo()

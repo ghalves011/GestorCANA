@@ -30,26 +30,16 @@ public class Jogador {
     @Column(name = "telefoneemergencia")
     private String telefoneEmergencia;
 
+    // Quem atender no telefone de emergência (ex.: "Esposa", "Maria (esposa)").
+    // Opcional, até 60 caracteres; vazio grava null (ver JogadorService).
+    @Column(name = "contatoemergencia", length = 60)
+    private String contatoEmergencia;
+
     private String posicao;
     private Integer nivel;
 
-    @Column(name = "pedominante")
-    private String peDominante;
-
-    private Double altura;
-    private Double peso;
-
-    @Column(name = "timeanterior")
-    private String timeAnterior;
-
-    @Column(name = "tempoexperiencia")
-    private Integer tempoExperiencia;
-
     @Column(name = "padrinho_id")
     private Integer padrinhoId;
-
-    @Column(name = "graurelacaopadrinho")
-    private String grauRelacaoPadrinho;
 
     @Column(name = "estasuspenso")
     private Boolean estaSuspenso = false;
@@ -115,32 +105,17 @@ public class Jogador {
     public String getTelefoneEmergencia() { return telefoneEmergencia; }
     public void setTelefoneEmergencia(String telefoneEmergencia) { this.telefoneEmergencia = telefoneEmergencia; }
 
+    public String getContatoEmergencia() { return contatoEmergencia; }
+    public void setContatoEmergencia(String contatoEmergencia) { this.contatoEmergencia = contatoEmergencia; }
+
     public String getPosicao() { return posicao; }
     public void setPosicao(String posicao) { this.posicao = posicao; }
 
     public Integer getNivel() { return nivel != null ? nivel : 50; }
     public void setNivel(Integer nivel) { this.nivel = nivel; }
 
-    public String getPeDominante() { return peDominante; }
-    public void setPeDominante(String peDominante) { this.peDominante = peDominante; }
-
-    public Double getAltura() { return altura; }
-    public void setAltura(Double altura) { this.altura = altura; }
-
-    public Double getPeso() { return peso; }
-    public void setPeso(Double peso) { this.peso = peso; }
-
-    public String getTimeAnterior() { return timeAnterior; }
-    public void setTimeAnterior(String timeAnterior) { this.timeAnterior = timeAnterior; }
-
-    public Integer getTempoExperiencia() { return tempoExperiencia; }
-    public void setTempoExperiencia(Integer tempoExperiencia) { this.tempoExperiencia = tempoExperiencia; }
-
     public Integer getPadrinhoId() { return padrinhoId; }
     public void setPadrinhoId(Integer padrinhoId) { this.padrinhoId = padrinhoId; }
-
-    public String getGrauRelacaoPadrinho() { return grauRelacaoPadrinho; }
-    public void setGrauRelacaoPadrinho(String grauRelacaoPadrinho) { this.grauRelacaoPadrinho = grauRelacaoPadrinho; }
 
     public Boolean getEstaSuspenso() { return estaSuspenso != null ? estaSuspenso : false; }
     public Boolean isEstaSuspenso() { return getEstaSuspenso(); }

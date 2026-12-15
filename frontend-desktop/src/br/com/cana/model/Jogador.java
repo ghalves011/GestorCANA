@@ -19,6 +19,8 @@ public class Jogador {
     private String cpf;
     private String telefone;
     private String telefoneEmergencia;
+    // Quem atender no telefone de emergência (ex.: "Maria (esposa)"); até 60 caracteres
+    private String contatoEmergencia;
 
     // Endereço
     private Integer enderecoId;
@@ -26,17 +28,11 @@ public class Jogador {
 
     // Dados Esportivos
     private String posicao;
-    private String peDominante;
-    private Double altura;
-    private Double peso;
-    private String timeAnterior;
-    private Integer tempoExperiencia;
     private Integer numCamisa;
 
     // Regras e Atributos CANA
     private Integer nivel;
     private Integer padrinhoId;
-    private String grauRelacaoPadrinho;
     private LocalDate dataAdmissao;
     private String status;
     private Boolean estaSuspenso;
@@ -121,6 +117,14 @@ public class Jogador {
         this.telefoneEmergencia = telefoneEmergencia;
     }
 
+    public String getContatoEmergencia() {
+        return contatoEmergencia;
+    }
+
+    public void setContatoEmergencia(String contatoEmergencia) {
+        this.contatoEmergencia = contatoEmergencia;
+    }
+
     public Integer getEnderecoId() {
         if (enderecoId == null && endereco != null) {
             return endereco.getId();
@@ -151,46 +155,6 @@ public class Jogador {
         this.posicao = posicao;
     }
 
-    public String getPeDominante() {
-        return peDominante;
-    }
-
-    public void setPeDominante(String peDominante) {
-        this.peDominante = peDominante;
-    }
-
-    public Double getAltura() {
-        return altura;
-    }
-
-    public void setAltura(Double altura) {
-        this.altura = altura;
-    }
-
-    public Double getPeso() {
-        return peso;
-    }
-
-    public void setPeso(Double peso) {
-        this.peso = peso;
-    }
-
-    public String getTimeAnterior() {
-        return timeAnterior;
-    }
-
-    public void setTimeAnterior(String timeAnterior) {
-        this.timeAnterior = timeAnterior;
-    }
-
-    public Integer getTempoExperiencia() {
-        return tempoExperiencia;
-    }
-
-    public void setTempoExperiencia(Integer tempoExperiencia) {
-        this.tempoExperiencia = tempoExperiencia;
-    }
-
     public Integer getNumCamisa() {
         return numCamisa;
     }
@@ -213,14 +177,6 @@ public class Jogador {
 
     public void setPadrinhoId(Integer padrinhoId) {
         this.padrinhoId = padrinhoId;
-    }
-
-    public String getGrauRelacaoPadrinho() {
-        return grauRelacaoPadrinho;
-    }
-
-    public void setGrauRelacaoPadrinho(String grauRelacaoPadrinho) {
-        this.grauRelacaoPadrinho = grauRelacaoPadrinho;
     }
 
     public LocalDate getDataAdmissao() {

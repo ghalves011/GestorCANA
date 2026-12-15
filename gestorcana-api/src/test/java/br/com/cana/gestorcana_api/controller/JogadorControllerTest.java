@@ -4,6 +4,7 @@ import br.com.cana.gestorcana_api.entity.Jogador;
 import br.com.cana.gestorcana_api.service.JogadorService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -16,7 +17,12 @@ import java.util.Optional;
 
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
@@ -83,5 +89,77 @@ class JogadorControllerTest {
         mockMvc.perform(get("/jogadores/99")
                 .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isNotFound());
+    }
+
+    /**
+     * JSON como o APK 1.0.10 e o desktop antigo mandam: ainda com os 6 campos removidos
+     * no RF06 e sem o contatoEmergencia.
+     */
+    private static final String JSON_CLIENTE_ANTIGO = """
+            {
+              "nome": "Jogador Antigo",
+              "apelido": "Antigo",
+              "telefoneEmergencia": "11988887777",
+              "posicao": "Meia",
+              "peDominante": "Destro",
+              "altura": 1.75,
+              "peso": 75.0,
+              "timeAnterior": "Time X",
+              "tempoExperiencia": 5,
+              "grauRelacaoPadrinho": "Primo"
+            }
+            """;
+
+    @Test
+    @DisplayName("5. Aceita no POST o JSON antigo com os 6 campos removidos (sem erro 400)")
+    void aceitaJsonAntigoNoPost() throws Exception {
+        Mockito.when(jogadorService.salvarJogador(any(Jogador.class))).thenReturn("OK");
+
+        mockMvc.perform(post("/jogadores")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JSON_CLIENTE_ANTIGO))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.nome", is("Jogador Antigo")));
+
+        ArgumentCaptor<Jogador> recebido = ArgumentCaptor.forClass(Jogador.class);
+        Mockito.verify(jogadorService).salvarJogador(recebido.capture());
+        assertEquals("11988887777", recebido.getValue().getTelefoneEmergencia());
+        assertNull(recebido.getValue().getContatoEmergencia());
+    }
+
+    @Test
+    @DisplayName("6. Aceita no PUT o JSON antigo; sem a chave, o contatoEmergencia chega null (o service mantém o do banco)")
+    void aceitaJsonAntigoNoPut() throws Exception {
+        Mockito.when(jogadorService.atualizarJogador(any(Jogador.class))).thenReturn("OK");
+
+        mockMvc.perform(put("/jogadores/7")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JSON_CLIENTE_ANTIGO))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<Jogador> recebido = ArgumentCaptor.forClass(Jogador.class);
+        Mockito.verify(jogadorService).atualizarJogador(recebido.capture());
+        assertEquals(7, recebido.getValue().getId());
+        assertNull(recebido.getValue().getContatoEmergencia());
+    }
+
+    @Test
+    @DisplayName("7. A resposta traz contatoEmergencia e não traz mais os 6 campos removidos")
+    void respostaComContatoSemCamposRemovidos() throws Exception {
+        Jogador j = new Jogador();
+        j.setId(3);
+        j.setNome("Com Contato");
+        j.setContatoEmergencia("Maria (esposa)");
+        Mockito.when(jogadorService.buscarPorId(3)).thenReturn(Optional.of(j));
+
+        mockMvc.perform(get("/jogadores/3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.contatoEmergencia", is("Maria (esposa)")))
+                .andExpect(jsonPath("$.peDominante").doesNotExist())
+                .andExpect(jsonPath("$.altura").doesNotExist())
+                .andExpect(jsonPath("$.peso").doesNotExist())
+                .andExpect(jsonPath("$.timeAnterior").doesNotExist())
+                .andExpect(jsonPath("$.tempoExperiencia").doesNotExist())
+                .andExpect(jsonPath("$.grauRelacaoPadrinho").doesNotExist());
     }
 }
