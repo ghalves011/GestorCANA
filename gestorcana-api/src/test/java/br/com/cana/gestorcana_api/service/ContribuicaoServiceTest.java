@@ -330,7 +330,7 @@ class ContribuicaoServiceTest {
         Jogador avulso = jogador("AVULSO Lote", "Zagueiro");
         Jogador avulsoAcento = jogador("Visitante Avúlso", "Meia");
 
-        service.gerarLoteAnual(ANO, 50);
+        service.gerarLoteAnual(ANO);
 
         Map<Integer, Long> porJogador = contribuicaoRepository.findByAno(ANO).stream()
                 .collect(java.util.stream.Collectors.groupingBy(Contribuicao::getJogadorId,
@@ -364,7 +364,9 @@ class ContribuicaoServiceTest {
         goleiro.setDataAdmissao(LocalDate.of(ANO, 1, 1));
         jogadorRepository.saveAndFlush(goleiro);
 
-        service.gerarLoteAnual(ANO, 60);
+        // Mensalidade de ANO: R$ 60,00 desde janeiro (vigência do teste, desfeita no rollback)
+        jdbc.update("insert into valor_mensalidade (ano, mes_inicio, valor) values (?, 1, 60.00)", ANO);
+        service.gerarLoteAnual(ANO);
 
         assertEquals(java.util.stream.IntStream.rangeClosed(4, 12).boxed().toList(), mesesNoAno(abril));
         assertEquals(java.util.stream.IntStream.rangeClosed(1, 12).boxed().toList(), mesesNoAno(antigo));
@@ -374,38 +376,45 @@ class ContribuicaoServiceTest {
 
         // Rodar de novo não duplica nem mexe no que já existe (mês pago continua pago)
         service.registrarPagamento(abril.getId(), 4, ANO);
-        service.gerarLoteAnual(ANO, 60);
+        service.gerarLoteAnual(ANO);
         assertEquals(9, mesesNoAno(abril).size());
         assertEquals(SituacaoContribuicao.PAGO, mes(abril, 4).getSituacao());
     }
 
     @Test
-    @DisplayName("Mensalidade do ano: a mais usada no lote; ano sem lote = R$ 50,00")
-    void mensalidadeDoAno() {
-        assertDinheiro("50", service.mensalidadeDoAno(ANO));
+    @DisplayName("Os dois lotes (gerar-lote e RF30) gravam a mensalidade do valor vigente de cada mês")
+    void lotesUsamValorVigente() {
+        // Vigências do teste (desfeitas no rollback): R$ 73,45 desde janeiro e R$ 81,20 desde outubro de ANO
+        jdbc.update("insert into valor_mensalidade (ano, mes_inicio, valor) values (?, 1, 73.45), (?, 10, 81.20)",
+                ANO, ANO);
+        Jogador anual = jogadorAdmitido("Lote Vigente Anual", LocalDate.of(ANO - 1, 5, 1));
+        Jogador rf30 = jogadorAdmitido("Lote Vigente RF30", LocalDate.of(ANO, 8, 1));
 
-        Jogador a = jogadorComLote(); // 12 meses de R$ 50,00
-        Jogador b = jogador("Outro Lote", "Meia");
-        for (int mes = 1; mes <= 12; mes++) {
-            Contribuicao c = new Contribuicao();
-            c.setJogadorId(b.getId());
-            c.setAno(ANO);
-            c.setMes(mes);
-            c.setMensalidade(new BigDecimal("70.00"));
-            c.setValor(new BigDecimal("70.00"));
-            c.setSituacao(SituacaoContribuicao.PENDENTE);
-            contribuicaoRepository.save(c);
+        service.gerarLoteAnual(ANO);
+        jdbc.update("delete from contribuicao where jogador_id = ? and ano = ?", rf30.getId(), ANO);
+        assertEquals(java.util.stream.IntStream.rangeClosed(8, 12).boxed().toList(),
+                service.gerarLoteDoJogador(rf30, ANO, 8));
+
+        for (Jogador j : List.of(anual, rf30)) {
+            for (Contribuicao c : contribuicaoRepository.findByJogadorIdAndAno(j.getId(), ANO)) {
+                String esperado = c.getMes() >= 10 ? "81.20" : "73.45";
+                assertDinheiro(esperado, c.getMensalidade());
+                assertDinheiro(esperado, c.getValor());
+                assertEquals(SituacaoContribuicao.PENDENTE, c.getSituacao());
+            }
         }
-        contribuicaoRepository.flush();
-        // Empate 12 x 12: vale o valor gravado por último (o lote de R$ 70,00)
-        assertDinheiro("70", service.mensalidadeDoAno(ANO));
+        assertEquals(12, contribuicaoRepository.findByJogadorIdAndAno(anual.getId(), ANO).size());
+    }
 
-        // Desconto não muda a mensalidade; um mês de b passa a R$ 50,00: 13 x 11
-        service.aplicarDesconto(a.getId(), 1, ANO, new BigDecimal("10"));
-        Contribuicao c = mes(b, 1);
-        c.setMensalidade(CINQUENTA);
-        contribuicaoRepository.saveAndFlush(c);
-        assertDinheiro("50", service.mensalidadeDoAno(ANO));
+    @Test
+    @DisplayName("Lote de ano sem valor de mensalidade cadastrado: erro claro e nada é gravado")
+    void loteSemValorCadastrado() {
+        Jogador j = jogadorAdmitido("Lote Sem Valor", LocalDate.of(2020, 1, 1));
+        RegraNegocioException e = assertThrows(RegraNegocioException.class, () -> service.gerarLoteAnual(2025));
+        assertTrue(e.getMessage().contains("Não há valor de mensalidade cadastrado para Janeiro/2025"), e.getMessage());
+        assertThrows(RegraNegocioException.class, () -> service.gerarLoteDoJogador(j, 2025, 1));
+        em.flush();
+        assertEquals(List.of(), contribuicaoRepository.findByJogadorIdAndAno(j.getId(), 2025));
     }
 
     /** Grava um mês pendente para o jogador, como se tivesse vindo de um lote antigo. */

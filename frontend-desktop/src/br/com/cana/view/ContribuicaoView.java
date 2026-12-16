@@ -19,6 +19,7 @@ import br.com.cana.util.MoedaUtil;
 import br.com.cana.util.WhatsAppUtil;
 import br.com.cana.util.FormatadorUtil;
 import br.com.cana.service.ApiClient;
+import br.com.cana.service.MensalidadeService;
 import br.com.cana.service.TemporadaService;
 import com.google.gson.reflect.TypeToken;
 
@@ -37,6 +38,8 @@ public class ContribuicaoView extends JFrame {
     // Tamanho da fonte dos apelidos na matriz. Os campos de filtro, o botão e o seletor
     // usam o MESMO tamanho (ver fonteNoTamanhoDaTabela).
     private static final float TAMANHO_FONTE_TABELA = 13f;
+    private static final String[] MESES_ABREVIADOS = {"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set",
+            "out", "nov", "dez"};
     private static final Font FONTE_TABELA = new Font("Segoe UI", Font.PLAIN, (int) TAMANHO_FONTE_TABELA);
     private static final int ALTURA_CAMPO = 30;
 
@@ -56,7 +59,9 @@ public class ContribuicaoView extends JFrame {
     private static final int MARGEM_ESQ_JOGADOR = 8;
     private static final int MARGEM_DIR_JOGADOR = 6;
 
-    private JTextField txtBusca, txtValor;
+    private JTextField txtBusca;
+    // Mensalidade vigente (somente leitura): vem de GET /mensalidade/vigente; o reajuste é no Menu Financeiro
+    private JLabel lblMensalidade;
     private JComboBox<Temporada> cbAno;
     private JButton btnGerar, btnInadimplentes;
     private JRadioButton rbApelido, rbNome;
@@ -137,7 +142,7 @@ public class ContribuicaoView extends JFrame {
         gbc.weightx = 0;
         pnlFiltros.add(criarLabel("ANO"), gbc);
         gbc.gridx = 2;
-        pnlFiltros.add(criarLabel("VALOR (R$)"), gbc);
+        pnlFiltros.add(criarLabel("MENSALIDADE VIGENTE"), gbc);
 
         // Campos compactos
         gbc.gridy = 1;
@@ -163,11 +168,11 @@ public class ContribuicaoView extends JFrame {
         pnlFiltros.add(cbAno, gbc);
 
         gbc.gridx = 2;
-        txtValor = new JTextField("50.00", 6);
-        fonteNoTamanhoDaTabela(txtValor);
-        txtValor.setPreferredSize(new Dimension(84, ALTURA_CAMPO));
-        txtValor.setToolTipText("Mensalidade usada ao gerar o lote (e ao pagar um mês que ainda não tem cobrança).");
-        pnlFiltros.add(txtValor, gbc);
+        lblMensalidade = new JLabel("—");
+        fonteNoTamanhoDaTabela(lblMensalidade);
+        lblMensalidade.setPreferredSize(new Dimension(190, ALTURA_CAMPO));
+        lblMensalidade.setToolTipText("Valor usado ao gerar o lote. Para mudar: Menu Financeiro → Reajustar mensalidade.");
+        pnlFiltros.add(lblMensalidade, gbc);
 
         // Botões alinhados à direita
         JPanel pnlAcoes = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
@@ -530,9 +535,36 @@ public class ContribuicaoView extends JFrame {
             }
         });
 
-        cbAno.addActionListener(e -> carregarDadosContribuicao());
+        cbAno.addActionListener(e -> {
+            atualizarMensalidadeVigente();
+            carregarDadosContribuicao();
+        });
+        atualizarMensalidadeVigente();
         btnGerar.addActionListener(e -> acionarGeracaoLote());
         btnInadimplentes.addActionListener(e -> new DialogInadimplentesView(this).setVisible(true));
+    }
+
+    /**
+     * Rótulo "R$ 50,00 desde jan/2026": a mensalidade vigente no ano escolhido (no ano atual, a do
+     * mês corrente; em ano passado, a de dezembro; em ano futuro, a de janeiro).
+     */
+    private void atualizarMensalidadeVigente() {
+        Integer ano = anoSelecionado();
+        if (ano == null) {
+            lblMensalidade.setText("—");
+            return;
+        }
+        java.time.LocalDate hoje = java.time.LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));
+        int mes = ano == hoje.getYear() ? hoje.getMonthValue() : (ano < hoje.getYear() ? 12 : 1);
+        try {
+            br.com.cana.model.ReajusteMensalidade.Vigente v = MensalidadeService.vigente(ano, mes);
+            lblMensalidade.setText(v == null
+                    ? "sem valor cadastrado"
+                    : MoedaUtil.formatar(v.getValor()) + " desde "
+                            + MESES_ABREVIADOS[v.getMesInicio() - 1] + "/" + v.getAnoInicio());
+        } catch (Exception ex) {
+            lblMensalidade.setText("indisponível");
+        }
     }
 
     /** Ano escolhido no filtro, ou null se a API não devolveu nenhuma temporada. */
@@ -609,7 +641,6 @@ public class ContribuicaoView extends JFrame {
 
         try {
             int ano = anoSelecionado();
-            double valor = Double.parseDouble(txtValor.getText().replace(",", "."));
             String ref = FormatadorUtil.formatarReferencia(col, ano);
 
             MesContribuicao mes = mesNaCelula(row, col);
@@ -665,7 +696,7 @@ public class ContribuicaoView extends JFrame {
                 String valorTexto = mes != null
                         ? MoedaUtil.formatar(mes.getValorDevido())
                                 + (mes.temDesconto() ? " (desconto de " + MoedaUtil.formatar(mes.getDesconto()) + ")" : "")
-                        : MoedaUtil.formatar(BigDecimal.valueOf(valor));
+                        : "mês sem cobrança gerada (gere o lote antes)";
                 int confirm = JOptionPane.showConfirmDialog(this,
                         "Deseja confirmar o pagamento de " + ref + " para " + nome + "?\nValor: " + valorTexto,
                         "Confirmação de Pagamento", JOptionPane.YES_NO_OPTION);
@@ -676,7 +707,6 @@ public class ContribuicaoView extends JFrame {
                         payloadMap.put("jogadorId", idJogadorReal);
                         payloadMap.put("mes", col);
                         payloadMap.put("ano", ano);
-                        payloadMap.put("valor", valor);
                         String payload = ApiClient.GSON.toJson(payloadMap);
                         String resultado = ApiClient.postOuFalha("/contribuicoes", payload);
 
@@ -936,6 +966,7 @@ public class ContribuicaoView extends JFrame {
         }
     }
 
+    /** Lote do ano: a API usa a mensalidade vigente de cada mês (o valor não é mais escolhido aqui). */
     private void acionarGeracaoLote() {
         Integer ano = anoSelecionado();
         if (ano == null) {
@@ -943,37 +974,31 @@ public class ContribuicaoView extends JFrame {
                     JOptionPane.WARNING_MESSAGE);
             return;
         }
+        int confirm = JOptionPane.showConfirmDialog(this,
+                "Deseja gerar as pendências de todas as mensalidades do ano de " + ano
+                        + " para os jogadores ativos?\nCada mês usa a mensalidade vigente nele (atual: "
+                        + lblMensalidade.getText() + ").",
+                "Gerar Lote Anual", JOptionPane.YES_NO_OPTION);
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
         try {
-            double valor = Double.parseDouble(txtValor.getText().replace(",", "."));
-            int confirm = JOptionPane.showConfirmDialog(this,
-                    "Deseja gerar as pendências de todas as mensalidades do ano de " + ano
-                            + " para os jogadores ativos?",
-                    "Gerar Lote Anual", JOptionPane.YES_NO_OPTION);
+            java.util.Map<String, Object> payloadLote = new java.util.HashMap<>();
+            payloadLote.put("ano", ano);
+            String payload = ApiClient.GSON.toJson(payloadLote);
+            // postOuFalha: o 409 de mês sem valor de mensalidade cadastrado chega como erro, com a mensagem
+            String resultado = ApiClient.postOuFalha("/contribuicoes/gerar-lote", payload);
 
-            if (confirm == JOptionPane.YES_OPTION) {
-                try {
-                    java.util.Map<String, Object> payloadLote = new java.util.HashMap<>();
-                    payloadLote.put("ano", ano);
-                    payloadLote.put("valor", valor);
-                    String payload = ApiClient.GSON.toJson(payloadLote);
-                    String resultado = ApiClient.post("/contribuicoes/gerar-lote", payload);
-
-                    if (resultado != null && (resultado.contains("OK") || resultado.trim().isEmpty())) {
-                        JOptionPane.showMessageDialog(this, "Lote gerado com sucesso!", "Sucesso",
-                                JOptionPane.INFORMATION_MESSAGE);
-
-                        carregarDadosContribuicao();
-                    } else {
-                        JOptionPane.showMessageDialog(this, "Falha ao gerar lote: " + resultado, "Aviso",
-                                JOptionPane.WARNING_MESSAGE);
-                    }
-                } catch (Exception ex) {
-                    JOptionPane.showMessageDialog(this, "Erro ao gerar lote na API: " + ex.getMessage(), "Erro",
-                            JOptionPane.ERROR_MESSAGE);
-                }
+            if (resultado != null && (resultado.contains("OK") || resultado.trim().isEmpty())) {
+                JOptionPane.showMessageDialog(this, "Lote gerado com sucesso!", "Sucesso",
+                        JOptionPane.INFORMATION_MESSAGE);
+                carregarDadosContribuicao();
+            } else {
+                JOptionPane.showMessageDialog(this, "Falha ao gerar lote: " + resultado, "Aviso",
+                        JOptionPane.WARNING_MESSAGE);
             }
-        } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this, "Preencha o Valor corretamente antes de gerar o lote.", "Erro",
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Erro ao gerar lote na API: " + ex.getMessage(), "Erro",
                     JOptionPane.ERROR_MESSAGE);
         }
     }

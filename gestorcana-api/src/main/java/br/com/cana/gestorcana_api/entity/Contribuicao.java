@@ -8,9 +8,6 @@ import java.time.LocalDate;
 @Table(name = "contribuicao")
 public class Contribuicao {
 
-    /** Usada só quando nada informa a mensalidade (mesmo padrão de R$ 50,00 dos clientes). */
-    public static final BigDecimal MENSALIDADE_PADRAO = new BigDecimal("50.00");
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
@@ -47,6 +44,8 @@ public class Contribuicao {
     /**
      * Mantém a coluna "pago" igual à situação antes de gravar.
      * Registro criado só com "pago" (código legado/testes) ganha a situação equivalente.
+     * Sem mensalidade, usa o "valor" informado; sem nenhum dos dois, a gravação falha
+     * (mensalidade é NOT NULL): não existe valor padrão. Os lotes usam a vigência (V7).
      */
     @PrePersist
     @PreUpdate
@@ -58,14 +57,14 @@ public class Contribuicao {
         if (desconto == null) {
             desconto = BigDecimal.ZERO;
         }
-        if (mensalidade == null) {
-            mensalidade = (valor != null && valor.signum() > 0) ? valor : MENSALIDADE_PADRAO;
+        if (mensalidade == null && valor != null && valor.signum() > 0) {
+            mensalidade = valor;
         }
     }
 
-    /** Mensalidade - desconto (nunca negativo). */
+    /** Mensalidade - desconto (nunca negativo). Sem mensalidade (objeto ainda não gravado), zero. */
     public BigDecimal getValorDevido() {
-        BigDecimal base = mensalidade != null ? mensalidade : MENSALIDADE_PADRAO;
+        BigDecimal base = mensalidade != null ? mensalidade : BigDecimal.ZERO;
         BigDecimal d = desconto != null ? desconto : BigDecimal.ZERO;
         return base.subtract(d).max(BigDecimal.ZERO);
     }

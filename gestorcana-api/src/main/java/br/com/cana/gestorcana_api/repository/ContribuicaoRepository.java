@@ -26,12 +26,17 @@ public interface ContribuicaoRepository extends JpaRepository<Contribuicao, Inte
     List<Contribuicao> findByJogadorIdAndAno(Integer jogadorId, Integer ano);
 
     /**
-     * Mensalidades usadas nas contribuições do ano, da mais usada para a menos usada
-     * (empate: a gravada por último vem primeiro). Vazia se o ano não tem lote.
+     * Reajuste da mensalidade: os meses PENDENTE do ano entre mesDe e mesAte, de todos os
+     * jogadores (inclusive inativos), por jogador e mês. PAGO e D.M ficam de fora.
      */
-    @Query("SELECT c.mensalidade FROM Contribuicao c WHERE c.ano = :ano AND c.mensalidade > 0 "
-            + "GROUP BY c.mensalidade ORDER BY COUNT(c) DESC, MAX(c.id) DESC")
-    List<BigDecimal> listarMensalidadesDoAnoPorUso(@Param("ano") Integer ano);
+    @Query("SELECT c FROM Contribuicao c WHERE c.ano = :ano AND c.mes BETWEEN :mesDe AND :mesAte "
+            + "AND c.situacao = br.com.cana.gestorcana_api.entity.SituacaoContribuicao.PENDENTE "
+            + "ORDER BY c.jogadorId, c.mes")
+    List<Contribuicao> listarPendentesDoPeriodo(@Param("ano") Integer ano, @Param("mesDe") Integer mesDe,
+                                                @Param("mesAte") Integer mesAte);
+
+    /** Quantos meses de anos depois de "ano" já existem nesta situação (aviso da prévia do reajuste). */
+    long countByAnoGreaterThanAndSituacao(Integer ano, SituacaoContribuicao situacao);
 
     /** Tem algum mês já resolvido (PAGO ou D.M)? Usado para decidir entre exclusão física e lógica do jogador. */
     boolean existsByJogadorIdAndSituacaoNot(Integer jogadorId, SituacaoContribuicao situacao);

@@ -14,7 +14,8 @@ import org.springframework.stereotype.Service;
  * - RF03/RF04: a temporada padrão é sempre a VIGENTE, nunca o ano do relógio.
  *
  * O financeiro (contribuições, descontos, despesas) NÃO passa por aqui: continua
- * liberado em ano encerrado. Depende só de repositories, para os services poderem
+ * liberado em ano encerrado. A única exceção é o reajuste da mensalidade
+ * (exigirAnoNaoEncerrado). Depende só de repositories, para os services poderem
  * usar sem dependência circular.
  */
 @Service
@@ -38,6 +39,18 @@ public class RegraTemporada {
             throw new RegraNegocioException(
                     "A temporada " + temporada.getAno() + " está encerrada e é somente leitura.");
         }
+    }
+
+    /**
+     * Reajuste da mensalidade: bloqueia (409, mesma mensagem da RN02) só se a temporada do ano
+     * existir e estiver ENCERRADA. Ano sem temporada cadastrada passa: o reajuste só grava a vigência.
+     */
+    public void exigirAnoNaoEncerrado(int ano) {
+        temporadaRepository.findByAno(ano).ifPresent(t -> {
+            if (t.getStatus() == StatusTemporada.ENCERRADA) {
+                throw new RegraNegocioException("A temporada " + t.getAno() + " está encerrada e é somente leitura.");
+            }
+        });
     }
 
     /**

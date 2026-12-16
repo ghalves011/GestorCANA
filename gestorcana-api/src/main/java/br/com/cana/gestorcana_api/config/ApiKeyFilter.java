@@ -27,7 +27,10 @@ import java.security.MessageDigest;
  * - PUT /contribuicoes/dm e PUT /contribuicoes/desconto (D.M e desconto, RF28/RN21);
  * - TODAS as rotas de /caixa/**, inclusive os GET: o saldo é informação da diretoria;
  * - TODAS as rotas de /relatorios/**, inclusive os GET: despesas e inadimplentes (com o
- *   Excel) são dados financeiros e pessoais.
+ *   Excel) são dados financeiros e pessoais;
+ * - TODAS as rotas de /mensalidade/** (vigências, prévia e reajuste da mensalidade), inclusive
+ *   os GET, MENOS o GET /mensalidade/vigente, que fica aberto: só devolve o valor e o mês de
+ *   início (nada pessoal) e é usado pela tela de Contribuições.
  *
  * Todas as outras rotas (GETs, partidas, jogadores, pagamento e lote de contribuições)
  * continuam abertas.
@@ -54,7 +57,8 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     void avisarSeSemChave() {
         if (chaveConfigurada.length == 0) {
             log.warn("gestorcana.api-key não configurada (GESTORCANA_API_KEY vazia): "
-                    + "DELETE, as alterações de temporada, o cadastro de despesas, o D.M, o desconto, o caixa e os relatórios "
+                    + "DELETE, as alterações de temporada, o cadastro de despesas, o D.M, o desconto, o caixa, os relatórios "
+                    + "e o reajuste da mensalidade "
                     + "vão responder 401.");
         }
     }
@@ -86,6 +90,10 @@ public class ApiKeyFilter extends OncePerRequestFilter {
         // Relatórios (despesas, inadimplentes e os .xlsx): qualquer método, inclusive GET
         if (caminho.equals("/relatorios") || caminho.startsWith("/relatorios/")) {
             return true;
+        }
+        // Mensalidade (vigências, prévia e reajuste): qualquer método, menos o GET da vigente
+        if (caminho.equals("/mensalidade") || caminho.startsWith("/mensalidade/")) {
+            return !("GET".equalsIgnoreCase(metodo) && caminho.equals("/mensalidade/vigente"));
         }
         if ("POST".equalsIgnoreCase(metodo)) {
             return caminho.equals("/temporadas") || caminho.equals("/temporadas/virada")

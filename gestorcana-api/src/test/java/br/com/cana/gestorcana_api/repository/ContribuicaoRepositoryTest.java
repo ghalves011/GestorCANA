@@ -45,6 +45,7 @@ class ContribuicaoRepositoryTest {
         c.setJogadorId(j.getId());
         c.setAno(ANO);
         c.setMes(mes);
+        c.setMensalidade(new java.math.BigDecimal("50.00")); // não há mais mensalidade padrão na entidade
         c.setPago(pago);
         return contribuicaoRepository.saveAndFlush(c);
     }

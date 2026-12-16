@@ -59,6 +59,8 @@ class LoteCadastroJogadorTest {
     private TemporadaRepository temporadaRepository;
     @SpyBean
     private ContribuicaoService contribuicaoService;
+    @Autowired
+    private MensalidadeService mensalidadeService;
 
     private final List<Jogador> criados = new ArrayList<>();
 
@@ -83,6 +85,8 @@ class LoteCadastroJogadorTest {
         }
         // Garante que nada com a marca ficou para trás (ex.: um cadastro que não devia ter gravado)
         jdbc.update("delete from jogador where nome like ?", MARCA.toUpperCase() + "%");
+        // Vigências criadas pelos testes de reajuste (ANO não tem dados reais)
+        jdbc.update("delete from valor_mensalidade where ano = ?", ANO);
     }
 
     /** Jogador que passa em todas as validações do cadastro. */
@@ -247,23 +251,24 @@ class LoteCadastroJogadorTest {
     }
 
     @Test
-    @DisplayName("Mensalidade: o cadastro usa a mais usada no lote do ano; sem lote no ano, R$ 50,00")
-    void mensalidadeDoLoteDoAno() {
-        Jogador a = cadastrar(novo("Lote Sessenta", "Meia", LocalDate.of(ANO, 1, 5)));
-        assertEquals(0, new BigDecimal("50.00").compareTo(
-                contribuicaoRepository.findByJogadorIdAndAno(a.getId(), ANO).get(0).getMensalidade()),
-                "primeiro lote do ano: MENSALIDADE_PADRAO");
+    @DisplayName("Mensalidade: o cadastro usa o valor vigente de cada mês, inclusive depois de um reajuste")
+    void cadastroDepoisDoReajusteUsaValorVigente() {
+        // Antes do reajuste: R$ 50,00 (carga inicial da V7, desde jan/2026)
+        Jogador a = cadastrar(novo("Antes Reajuste", "Meia", LocalDate.of(ANO, 1, 5)));
+        for (Contribuicao c : contribuicaoRepository.findByJogadorIdAndAno(a.getId(), ANO)) {
+            assertEquals(0, new BigDecimal("50.00").compareTo(c.getMensalidade()));
+        }
 
-        // O lote do ano foi gerado com R$ 60,00 (como se a tela tivesse mandado esse valor)
-        jdbc.update("update contribuicao set mensalidade = 60, valor = 60 where jogador_id = ? and ano = ?",
-                a.getId(), ANO);
-        Jogador b = cadastrar(novo("Novo Sessenta", "Meia", LocalDate.of(ANO, 7, 1)));
+        // Reajuste para R$ 65,00 a partir de julho (2099 não tem temporada: só a vigência e os pendentes)
+        mensalidadeService.reajustar(ANO, 7, new BigDecimal("65"), false);
 
+        Jogador b = cadastrar(novo("Depois Reajuste", "Meia", LocalDate.of(ANO, 5, 1)));
         List<Contribuicao> lote = contribuicaoRepository.findByJogadorIdAndAno(b.getId(), ANO);
-        assertEquals(6, lote.size());
+        assertEquals(8, lote.size());
         for (Contribuicao c : lote) {
-            assertEquals(0, new BigDecimal("60.00").compareTo(c.getMensalidade()));
-            assertEquals(0, new BigDecimal("60.00").compareTo(c.getValor()));
+            String esperado = c.getMes() >= 7 ? "65.00" : "50.00";
+            assertEquals(0, new BigDecimal(esperado).compareTo(c.getMensalidade()), "mês " + c.getMes());
+            assertEquals(0, new BigDecimal(esperado).compareTo(c.getValor()), "mês " + c.getMes());
         }
     }
 

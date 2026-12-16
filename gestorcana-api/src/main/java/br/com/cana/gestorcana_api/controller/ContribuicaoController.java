@@ -82,13 +82,16 @@ public class ContribuicaoController {
         return ResponseEntity.ok(resultado);
     }
 
+    /**
+     * Lote do ano. Corpo: { "ano": 2026 }. A mensalidade de cada mês é a vigente (GET /mensalidade/vigente);
+     * o "valor" que os clientes antigos ainda mandam é aceito e ignorado.
+     * Mês sem valor de mensalidade cadastrado: 409 com a mensagem, nada é gravado.
+     */
     @PostMapping("/gerar-lote")
     public ResponseEntity<String> gerarLoteAnual(@RequestBody Map<String, Object> payload) {
-        int ano = ((Number) payload.get("ano")).intValue();
-        double valor = payload.containsKey("valor") ? ((Number) payload.get("valor")).doubleValue()
-                : ContribuicaoService.MENSALIDADE_PADRAO.doubleValue();
+        int ano = inteiro(payload, "ano");
 
-        String resultado = contribuicaoService.gerarLoteAnual(ano, valor);
+        String resultado = contribuicaoService.gerarLoteAnual(ano);
         return ResponseEntity.ok(resultado);
     }
 

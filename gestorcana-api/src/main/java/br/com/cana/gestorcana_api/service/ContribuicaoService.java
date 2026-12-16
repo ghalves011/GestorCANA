@@ -31,13 +31,6 @@ public class ContribuicaoService {
     // Brasil à noite, cobrando o mês seguinte antes da hora.
     private static final ZoneId FUSO_BRASIL = ZoneId.of("America/Sao_Paulo");
 
-    /**
-     * Mensalidade do lote quando ninguém informa outra: é o valor que o desktop e o mobile
-     * mandam no gerar-lote e o padrão do controller. O lote automático do cadastro (RF30)
-     * só usa este quando o ano ainda não tem nenhum lote (ver mensalidadeDoAno).
-     */
-    public static final BigDecimal MENSALIDADE_PADRAO = new BigDecimal("50.00");
-
     static final String MSG_SEM_REGISTRO = "Não existe cobrança para este mês. Gere o lote do ano primeiro.";
     static final String MSG_SEM_LOTE =
             "Lote não gerado para este jogador. Gere o lote antes de registrar o pagamento.";
@@ -54,12 +47,23 @@ public class ContribuicaoService {
     @Autowired
     private JogadorRepository jogadorRepository;
 
+    // A mensalidade de todo lote vem daqui (valorVigente); não há valor fixo neste service.
+    @Autowired
+    private MensalidadeService mensalidadeService;
+
     public ContribuicaoService() {
     }
 
+    /** Sem a mensalidade: só para pagamento, estorno, D.M e desconto (os lotes precisam dela). */
     public ContribuicaoService(ContribuicaoRepository contribuicaoRepository, JogadorRepository jogadorRepository) {
         this.contribuicaoRepository = contribuicaoRepository;
         this.jogadorRepository = jogadorRepository;
+    }
+
+    public ContribuicaoService(ContribuicaoRepository contribuicaoRepository, JogadorRepository jogadorRepository,
+                               MensalidadeService mensalidadeService) {
+        this(contribuicaoRepository, jogadorRepository);
+        this.mensalidadeService = mensalidadeService;
     }
 
     public String gerarCobranca(Contribuicao c) {
@@ -84,11 +88,10 @@ public class ContribuicaoService {
      * Gera os meses pendentes do ano para os jogadores ativos, a partir do mês de admissão
      * de cada um (admissão em ano anterior = janeiro a dezembro; em ano futuro = nenhum mês).
      * Isentos (goleiros e avulsos, RegraJogador) não recebem lote. Meses que já existem não são tocados.
+     * A mensalidade de cada mês é a vigente naquele mês (MensalidadeService.valorVigente), então um
+     * mesmo ano pode ter dois valores. Mês sem valor cadastrado: RegraNegocioException, nada é gravado.
      */
-    public String gerarLoteAnual(int ano, double valor) {
-        if (valor <= 0) {
-            return "Valor inválido.";
-        }
+    public String gerarLoteAnual(int ano) {
         List<Jogador> jogadores = jogadorRepository.findAll().stream()
                 .filter(Jogador::getAtivo)
                 .filter(RegraJogador::participaDasContribuicoes)
@@ -106,13 +109,13 @@ public class ContribuicaoService {
             chavesExistentes.add(c.getJogadorId() + "-" + c.getMes());
         }
 
-        BigDecimal mensalidade = dinheiro(valor);
+        Map<Integer, BigDecimal> mensalidadePorMes = new HashMap<>();
         List<Contribuicao> loteNovos = new java.util.ArrayList<>();
         for (Jogador jogador : jogadores) {
             for (int mes = mesInicialDoLote(ano, jogador.getDataAdmissao()); mes <= 12; mes++) {
                 // Se a chave não existir, adiciona na lista de lote
                 if (!chavesExistentes.contains(jogador.getId() + "-" + mes)) {
-                    loteNovos.add(mesPendente(jogador.getId(), mes, ano, mensalidade));
+                    loteNovos.add(mesPendente(jogador.getId(), mes, ano, mensalidadeDoMes(mensalidadePorMes, ano, mes)));
                 }
             }
         }
@@ -128,7 +131,7 @@ public class ContribuicaoService {
 
     /**
      * Lote de um jogador só (RF30): meses PENDENTE de mesInicial até dezembro do ano,
-     * com a mensalidade do lote que o ano já tem (mensalidadeDoAno).
+     * cada um com a mensalidade vigente naquele mês (MensalidadeService.valorVigente).
      * Mesmas regras do lote anual: isentos (RegraJogador) não recebem e meses que já
      * existem não são tocados (o índice único ano/mes/jogador_id segura o resto).
      * Entra na transação de quem chama: se falhar, o cadastro do jogador também volta.
@@ -147,13 +150,10 @@ public class ContribuicaoService {
 
         List<Integer> criados = new ArrayList<>();
         List<Contribuicao> novos = new ArrayList<>();
-        BigDecimal mensalidade = null;
+        Map<Integer, BigDecimal> mensalidadePorMes = new HashMap<>();
         for (int mes = Math.max(1, mesInicial); mes <= 12; mes++) {
             if (!mesesExistentes.contains(mes)) {
-                if (mensalidade == null) {
-                    mensalidade = mensalidadeDoAno(ano);
-                }
-                novos.add(mesPendente(jogador.getId(), mes, ano, mensalidade));
+                novos.add(mesPendente(jogador.getId(), mes, ano, mensalidadeDoMes(mensalidadePorMes, ano, mes)));
                 criados.add(mes);
             }
         }
@@ -165,15 +165,9 @@ public class ContribuicaoService {
         return criados;
     }
 
-    /**
-     * Mensalidade do lote do ano: a mais usada nas contribuições já gravadas daquele ano
-     * (o lote gerado com o valor escolhido na tela). Sem nenhum lote no ano: MENSALIDADE_PADRAO.
-     */
-    public BigDecimal mensalidadeDoAno(int ano) {
-        List<BigDecimal> porUso = contribuicaoRepository.listarMensalidadesDoAnoPorUso(ano);
-        return (porUso == null || porUso.isEmpty())
-                ? MENSALIDADE_PADRAO
-                : porUso.get(0).setScale(2, RoundingMode.HALF_UP);
+    /** Mensalidade vigente do mês, consultada uma vez por mês em cada lote. */
+    private BigDecimal mensalidadeDoMes(Map<Integer, BigDecimal> cache, int ano, int mes) {
+        return cache.computeIfAbsent(mes, m -> mensalidadeService.valorVigente(ano, m));
     }
 
     /**
@@ -503,10 +497,6 @@ public class ContribuicaoService {
 
     private static boolean contemBusca(String texto, String buscaMinuscula) {
         return texto != null && texto.toLowerCase().contains(buscaMinuscula);
-    }
-
-    private static BigDecimal dinheiro(double valor) {
-        return BigDecimal.valueOf(valor).setScale(2, RoundingMode.HALF_UP);
     }
 
     private static ValidacaoException erroDesconto(String mensagem) {
