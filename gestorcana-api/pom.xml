@@ -13,7 +13,7 @@
 
     <groupId>br.com.cana</groupId>
     <artifactId>gestorcana-api</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>4.0.0-SNAPSHOT</version>
     <name>gestorcana-api</name>
     <description>API do Gestor CANA</description>
 
