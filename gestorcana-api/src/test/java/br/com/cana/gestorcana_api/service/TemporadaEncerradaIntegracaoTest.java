@@ -2,6 +2,7 @@ package br.com.cana.gestorcana_api.service;
 
 import br.com.cana.gestorcana_api.entity.*;
 import br.com.cana.gestorcana_api.repository.*;
+import br.com.cana.gestorcana_api.util.RegraCobranca;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,6 +69,8 @@ class TemporadaEncerradaIntegracaoTest {
     private PartidaRepository partidaRepository;
     @Autowired
     private JogadorRepository jogadorRepository;
+    @Autowired
+    private RegraCobranca regraCobranca;
     @Autowired
     private JogadorPartidaRepository jogadorPartidaRepository;
     @Autowired
@@ -136,7 +139,7 @@ class TemporadaEncerradaIntegracaoTest {
 
     private TemporadaService temporadaService(String agora) {
         return new TemporadaService(temporadaRepository, partidaRepository, jogadorRepository, contribuicaoRepository,
-                Clock.fixed(Instant.parse(agora), ZoneId.of("America/Sao_Paulo")));
+                regraCobranca, Clock.fixed(Instant.parse(agora), ZoneId.of("America/Sao_Paulo")));
     }
 
     /** A virada de verdade, com o relógio fixo em 20/12/2026. */

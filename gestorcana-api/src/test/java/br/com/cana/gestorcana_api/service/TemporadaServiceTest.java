@@ -8,6 +8,7 @@ import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
 import br.com.cana.gestorcana_api.repository.PartidaRepository;
 import br.com.cana.gestorcana_api.repository.TemporadaRepository;
+import br.com.cana.gestorcana_api.util.RegraCobranca;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,7 +53,8 @@ class TemporadaServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new TemporadaService(repository, partidaRepository, jogadorRepository, contribuicaoRepository, relogio);
+        service = new TemporadaService(repository, partidaRepository, jogadorRepository, contribuicaoRepository,
+                new RegraCobranca("2026-01-01"), relogio);
     }
 
     private Temporada temporada(int ano, StatusTemporada status) {
@@ -158,7 +160,7 @@ class TemporadaServiceTest {
                 .thenReturn(Optional.of(temporada(2026, StatusTemporada.VIGENTE)));
         when(partidaRepository.countByTemporadaId(2026)).thenReturn(40L);
         when(jogadorRepository.listarNomesSuspensosAtivos()).thenReturn(List.of("Zé", "Bia"));
-        when(contribuicaoRepository.contarPendentesVencidas(eq(2026), eq(11), anyCollection())).thenReturn(7L);
+        when(contribuicaoRepository.contarPendentesVencidas(eq(2026), eq(11), anyCollection(), eq(2026 * 12 + 1))).thenReturn(7L);
         when(contribuicaoRepository.existsByAno(2027)).thenReturn(false);
 
         ResumoViradaDTO r = service.gerarResumoVirada();
@@ -203,13 +205,14 @@ class TemporadaServiceTest {
     void pendenciasUsamFusoDeSaoPaulo() {
         // 11/11 02:00 em UTC ainda é 10/11 23:00 em São Paulo: novembro não venceu
         Clock virandoODia = Clock.fixed(Instant.parse("2026-11-11T02:00:00Z"), ZoneId.of("America/Sao_Paulo"));
-        service = new TemporadaService(repository, partidaRepository, jogadorRepository, contribuicaoRepository, virandoODia);
+        service = new TemporadaService(repository, partidaRepository, jogadorRepository, contribuicaoRepository,
+                new RegraCobranca("2026-01-01"), virandoODia);
         when(repository.findByStatus(StatusTemporada.VIGENTE))
                 .thenReturn(Optional.of(temporada(2026, StatusTemporada.VIGENTE)));
 
         service.gerarResumoVirada();
 
-        verify(contribuicaoRepository).contarPendentesVencidas(eq(2026), eq(10), anyCollection());
+        verify(contribuicaoRepository).contarPendentesVencidas(eq(2026), eq(10), anyCollection(), eq(2026 * 12 + 1));
     }
 
     @Test
@@ -225,7 +228,7 @@ class TemporadaServiceTest {
 
         service.gerarResumoVirada();
 
-        verify(contribuicaoRepository).contarPendentesVencidas(eq(2026), eq(11), eq(List.of(2, 3, 4)));
+        verify(contribuicaoRepository).contarPendentesVencidas(eq(2026), eq(11), eq(List.of(2, 3, 4)), eq(2026 * 12 + 1));
     }
 
     private static br.com.cana.gestorcana_api.entity.Jogador jogador(int id, String nome, String posicao) {

@@ -10,7 +10,8 @@ import br.com.cana.gestorcana_api.exception.RegraNegocioException;
 import br.com.cana.gestorcana_api.exception.ValidacaoException;
 import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
-import br.com.cana.gestorcana_api.util.MesCobravel;
+import br.com.cana.gestorcana_api.util.MesUtil;
+import br.com.cana.gestorcana_api.util.RegraCobranca;
 import br.com.cana.gestorcana_api.util.RegraJogador;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -51,18 +52,24 @@ public class ContribuicaoService {
     @Autowired
     private MensalidadeService mensalidadeService;
 
+    // Início da cobrança de cada jogador: max(admissão, início do controle financeiro)
+    @Autowired
+    private RegraCobranca regraCobranca;
+
     public ContribuicaoService() {
     }
 
     /** Sem a mensalidade: só para pagamento, estorno, D.M e desconto (os lotes precisam dela). */
-    public ContribuicaoService(ContribuicaoRepository contribuicaoRepository, JogadorRepository jogadorRepository) {
+    public ContribuicaoService(ContribuicaoRepository contribuicaoRepository, JogadorRepository jogadorRepository,
+                               RegraCobranca regraCobranca) {
         this.contribuicaoRepository = contribuicaoRepository;
         this.jogadorRepository = jogadorRepository;
+        this.regraCobranca = regraCobranca;
     }
 
     public ContribuicaoService(ContribuicaoRepository contribuicaoRepository, JogadorRepository jogadorRepository,
-                               MensalidadeService mensalidadeService) {
-        this(contribuicaoRepository, jogadorRepository);
+                               MensalidadeService mensalidadeService, RegraCobranca regraCobranca) {
+        this(contribuicaoRepository, jogadorRepository, regraCobranca);
         this.mensalidadeService = mensalidadeService;
     }
 
@@ -85,13 +92,19 @@ public class ContribuicaoService {
     }
 
     /**
-     * Gera os meses pendentes do ano para os jogadores ativos, a partir do mês de admissão
-     * de cada um (admissão em ano anterior = janeiro a dezembro; em ano futuro = nenhum mês).
+     * Gera os meses pendentes do ano para os jogadores ativos, a partir do início da cobrança
+     * de cada um (RegraCobranca: max(admissão, início do controle financeiro); início em ano
+     * anterior = janeiro a dezembro; em ano futuro = nenhum mês).
+     * Ano anterior ao início do controle financeiro: RegraNegocioException, nada é gravado
+     * (não existe lote desse ano, e um "OK" vazio esconderia isso).
      * Isentos (goleiros e avulsos, RegraJogador) não recebem lote. Meses que já existem não são tocados.
      * A mensalidade de cada mês é a vigente naquele mês (MensalidadeService.valorVigente), então um
      * mesmo ano pode ter dois valores. Mês sem valor cadastrado: RegraNegocioException, nada é gravado.
      */
     public String gerarLoteAnual(int ano) {
+        if (regraCobranca.anoAntesDoInicio(ano)) {
+            throw new RegraNegocioException(mensagemAnoAntesDoInicio(ano));
+        }
         List<Jogador> jogadores = jogadorRepository.findAll().stream()
                 .filter(Jogador::getAtivo)
                 .filter(RegraJogador::participaDasContribuicoes)
@@ -112,7 +125,7 @@ public class ContribuicaoService {
         Map<Integer, BigDecimal> mensalidadePorMes = new HashMap<>();
         List<Contribuicao> loteNovos = new java.util.ArrayList<>();
         for (Jogador jogador : jogadores) {
-            for (int mes = mesInicialDoLote(ano, jogador.getDataAdmissao()); mes <= 12; mes++) {
+            for (int mes = regraCobranca.primeiroMes(ano, jogador); mes <= 12; mes++) {
                 // Se a chave não existir, adiciona na lista de lote
                 if (!chavesExistentes.contains(jogador.getId() + "-" + mes)) {
                     loteNovos.add(mesPendente(jogador.getId(), mes, ano, mensalidadeDoMes(mensalidadePorMes, ano, mes)));
@@ -170,14 +183,11 @@ public class ContribuicaoService {
         return cache.computeIfAbsent(mes, m -> mensalidadeService.valorVigente(ano, m));
     }
 
-    /**
-     * Primeiro mês do lote do ano para quem entrou na data informada (RF30):
-     * data em ano anterior = janeiro; no próprio ano = o mês dela; em ano futuro = 13,
-     * ou seja, nada a gerar. A admissão é obrigatória no cadastro; sem data (cadastros
-     * antigos) vale janeiro. É a regra do mês cobrável (MesCobravel).
-     */
-    public static int mesInicialDoLote(int ano, LocalDate data) {
-        return MesCobravel.primeiroMes(ano, data);
+    /** "A cobrança começa em Janeiro/2026: não há lote de mensalidades para 2025." */
+    private String mensagemAnoAntesDoInicio(int ano) {
+        LocalDate inicio = regraCobranca.inicioControleFinanceiro();
+        return "A cobrança começa em " + MesUtil.referencia(inicio.getMonthValue(), inicio.getYear())
+                + ": não há lote de mensalidades para " + ano + ".";
     }
 
     /**
@@ -225,8 +235,8 @@ public class ContribuicaoService {
             int mesAtual = hoje.getMonthValue();
             int anoAtual = hoje.getYear();
 
-            // Só meses cobráveis contam: a partir da admissão do jogador (MesCobravel)
-            int primeiroMesCobravel = MesCobravel.primeiroMes(anoAtual, j.getDataAdmissao());
+            // Só meses cobráveis contam: a partir do início da cobrança do jogador (RegraCobranca)
+            int primeiroMesCobravel = regraCobranca.primeiroMes(anoAtual, j);
 
             // O jogador tem até o dia 10 de cada mês pra pagar: até lá, o mês corrente
             // ainda não é exigido — só entra na varredura a partir do dia 11.
@@ -242,7 +252,7 @@ public class ContribuicaoService {
                 }
             }
 
-            // Varredura estrita: Tem algum buraco entre a admissão e o último mês exigido?
+            // Varredura estrita: Tem algum buraco entre o início da cobrança e o último mês exigido?
             for (int m = primeiroMesCobravel; m <= ultimoMesExigido; m++) {
                 if (!mesesQuitados[m]) {
                     return false; // Achou um mês devido ou não gerado na base = DEVEDOR!
@@ -287,7 +297,7 @@ public class ContribuicaoService {
             List<MesContribuicaoDTO> lista = new ArrayList<>(12);
             for (int mes = 1; mes <= 12; mes++) {
                 Contribuicao c = meses.get(mes);
-                lista.add(c != null ? MesContribuicaoDTO.de(c, j.getDataAdmissao()) : null);
+                lista.add(c != null ? MesContribuicaoDTO.de(c, regraCobranca.cobravel(ano, mes, j.getDataAdmissao())) : null);
             }
             String apelido = (j.getApelido() != null && !j.getApelido().trim().isEmpty()) ? j.getApelido().trim() : null;
             String nomeCompleto = j.getNome() != null ? j.getNome().trim() : nomeExibir(j);
@@ -450,7 +460,7 @@ public class ContribuicaoService {
 
     private MesContribuicaoDTO salvarMes(Contribuicao c) {
         LocalDate admissao = jogadorRepository.findById(c.getJogadorId()).map(Jogador::getDataAdmissao).orElse(null);
-        return MesContribuicaoDTO.de(contribuicaoRepository.save(c), admissao);
+        return MesContribuicaoDTO.de(contribuicaoRepository.save(c), regraCobranca.cobravel(c.getAno(), c.getMes(), admissao));
     }
 
     private Contribuicao buscarObrigatoria(int jogadorId, int mes, int ano) {

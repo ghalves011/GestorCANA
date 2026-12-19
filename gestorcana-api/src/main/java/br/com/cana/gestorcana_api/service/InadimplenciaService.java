@@ -8,6 +8,7 @@ import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
 import br.com.cana.gestorcana_api.util.FormatadorUtil;
 import br.com.cana.gestorcana_api.util.MesUtil;
+import br.com.cana.gestorcana_api.util.RegraCobranca;
 import br.com.cana.gestorcana_api.util.RegraJogador;
 import br.com.cana.gestorcana_api.util.VencimentoUtil;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,7 +31,7 @@ import java.util.stream.Collectors;
  * Inadimplência: quem deve, quais meses e quanto.
  *
  * É dívida o mês PENDENTE com valor devido maior que zero e já vencido (RN18: vence no dia 10,
- * no fuso de São Paulo), a partir da admissão do jogador (MesCobravel). D.M e desconto de 100%
+ * no fuso de São Paulo), a partir do início da cobrança do jogador (RegraCobranca). D.M e desconto de 100%
  * não são dívida. O jogador entra na lista se tiver pelo menos um desses meses; os meses mostrados
  * e o total são exatamente eles. Goleiros, avulsos (RegraJogador) e jogadores inativos ficam
  * de fora, com o mesmo critério das pendências da virada.
@@ -51,18 +52,21 @@ public class InadimplenciaService {
 
     private final ContribuicaoRepository contribuicaoRepository;
     private final JogadorRepository jogadorRepository;
+    private final RegraCobranca regraCobranca;
     private final Clock relogio;
 
     @Autowired
-    public InadimplenciaService(ContribuicaoRepository contribuicaoRepository, JogadorRepository jogadorRepository) {
-        this(contribuicaoRepository, jogadorRepository, Clock.system(FUSO_BRASIL));
+    public InadimplenciaService(ContribuicaoRepository contribuicaoRepository, JogadorRepository jogadorRepository,
+                                RegraCobranca regraCobranca) {
+        this(contribuicaoRepository, jogadorRepository, regraCobranca, Clock.system(FUSO_BRASIL));
     }
 
     // Usado nos testes para fixar o "hoje".
     InadimplenciaService(ContribuicaoRepository contribuicaoRepository, JogadorRepository jogadorRepository,
-                         Clock relogio) {
+                         RegraCobranca regraCobranca, Clock relogio) {
         this.contribuicaoRepository = contribuicaoRepository;
         this.jogadorRepository = jogadorRepository;
+        this.regraCobranca = regraCobranca;
         this.relogio = relogio;
     }
 
@@ -87,7 +91,8 @@ public class InadimplenciaService {
             return List.of();
         }
         List<Integer> idsIsentos = RegraJogador.idsIsentosMensalidade(jogadorRepository.findAll());
-        return agrupar(ano, contribuicaoRepository.listarDividasVencidas(ano, limite, idsIsentos));
+        return agrupar(ano, contribuicaoRepository.listarDividasVencidas(ano, limite, idsIsentos,
+                regraCobranca.inicioCobrancaEmMeses()));
     }
 
     /**
@@ -124,7 +129,8 @@ public class InadimplenciaService {
         }
 
         List<Integer> idsIsentos = RegraJogador.idsIsentosMensalidade(jogadorRepository.findAll());
-        List<Object[]> linhas = contribuicaoRepository.listarDividasVencidas(ano, ateMes, idsIsentos);
+        List<Object[]> linhas = contribuicaoRepository.listarDividasVencidas(ano, ateMes, idsIsentos,
+                regraCobranca.inicioCobrancaEmMeses());
         List<InadimplenteDTO> inadimplentes = agrupar(ano, linhas);
         // A soma geral veio do banco, repetida em toda linha (SUM() OVER ())
         BigDecimal totalGeral = linhas.isEmpty() ? ZERO : dinheiro(linhas.get(0)[9]);

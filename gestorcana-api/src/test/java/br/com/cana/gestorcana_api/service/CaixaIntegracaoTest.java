@@ -11,6 +11,7 @@ import br.com.cana.gestorcana_api.entity.TipoDespesa;
 import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.DespesaRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
+import br.com.cana.gestorcana_api.util.RegraCobranca;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,8 @@ class CaixaIntegracaoTest {
     private DespesaRepository despesaRepository;
     @Autowired
     private JogadorRepository jogadorRepository;
+    @Autowired
+    private RegraCobranca regraCobranca;
 
     private CaixaService service;
 
@@ -52,7 +55,7 @@ class CaixaIntegracaoTest {
     void setUp() {
         // "Agora" = 15/01/(ANO+1): novembro e dezembro de ANO já estão finalizados
         Clock relogio = Clock.fixed(Instant.parse((ANO + 1) + "-01-15T12:00:00Z"), ZoneId.of("America/Sao_Paulo"));
-        service = new CaixaService(contribuicaoRepository, despesaRepository, jogadorRepository, relogio);
+        service = new CaixaService(contribuicaoRepository, despesaRepository, jogadorRepository, regraCobranca, relogio);
     }
 
     // --- Montagem do cenário ---

@@ -8,6 +8,7 @@ import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
 import br.com.cana.gestorcana_api.repository.PartidaRepository;
 import br.com.cana.gestorcana_api.repository.TemporadaRepository;
+import br.com.cana.gestorcana_api.util.RegraCobranca;
 import br.com.cana.gestorcana_api.util.RegraJogador;
 import br.com.cana.gestorcana_api.util.VencimentoUtil;
 import org.slf4j.Logger;
@@ -36,14 +37,17 @@ public class TemporadaService {
     private final PartidaRepository partidaRepository;
     private final JogadorRepository jogadorRepository;
     private final ContribuicaoRepository contribuicaoRepository;
+    private final RegraCobranca regraCobranca;
     private final Clock relogio;
 
     @Autowired
     public TemporadaService(TemporadaRepository repository,
                             PartidaRepository partidaRepository,
                             JogadorRepository jogadorRepository,
-                            ContribuicaoRepository contribuicaoRepository) {
-        this(repository, partidaRepository, jogadorRepository, contribuicaoRepository, Clock.system(FUSO_BRASIL));
+                            ContribuicaoRepository contribuicaoRepository,
+                            RegraCobranca regraCobranca) {
+        this(repository, partidaRepository, jogadorRepository, contribuicaoRepository, regraCobranca,
+                Clock.system(FUSO_BRASIL));
     }
 
     // Usado nos testes para fixar a data de "hoje".
@@ -51,11 +55,13 @@ public class TemporadaService {
                      PartidaRepository partidaRepository,
                      JogadorRepository jogadorRepository,
                      ContribuicaoRepository contribuicaoRepository,
+                     RegraCobranca regraCobranca,
                      Clock relogio) {
         this.repository = repository;
         this.partidaRepository = partidaRepository;
         this.jogadorRepository = jogadorRepository;
         this.contribuicaoRepository = contribuicaoRepository;
+        this.regraCobranca = regraCobranca;
         this.relogio = relogio;
     }
 
@@ -205,7 +211,7 @@ public class TemporadaService {
     // Goleiros e avulsos são isentos (RegraJogador): nunca contam como pendência.
     private long contribuicoesPendentes(int ano) {
         return contribuicaoRepository.contarPendentesVencidas(ano, ultimoMesVencido(ano, LocalDate.now(relogio)),
-                RegraJogador.idsIsentosMensalidade(jogadorRepository.findAll()));
+                RegraJogador.idsIsentosMensalidade(jogadorRepository.findAll()), regraCobranca.inicioCobrancaEmMeses());
     }
 
     /**

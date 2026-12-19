@@ -11,6 +11,7 @@ import br.com.cana.gestorcana_api.repository.EventoRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
 import br.com.cana.gestorcana_api.repository.JogadorPartidaRepository;
 import br.com.cana.gestorcana_api.repository.TemporadaRepository;
+import br.com.cana.gestorcana_api.util.RegraCobranca;
 import br.com.cana.gestorcana_api.util.RegraJogador;
 import br.com.cana.gestorcana_api.util.TextoUtil;
 import br.com.cana.gestorcana_api.util.ValidacaoUtil;
@@ -55,6 +56,9 @@ public class JogadorService {
 
     @Autowired
     private ContribuicaoService contribuicaoService;
+
+    @Autowired
+    private RegraCobranca regraCobranca;
 
     /** Tamanho máximo do contato de emergência (coluna jogador.contatoemergencia). */
     public static final int MAX_CONTATO_EMERGENCIA = 60;
@@ -157,28 +161,28 @@ public class JogadorService {
     // --- Lote automático (RF30) ---
 
     /**
-     * Cadastro novo: lote da temporada vigente a partir do mês de admissão até dezembro
-     * (admissão em ano anterior = o ano todo; em ano futuro = nada agora).
+     * Cadastro novo: lote da temporada vigente a partir do início da cobrança até dezembro
+     * (RegraCobranca: max(admissão, início do controle financeiro); início em ano anterior =
+     * o ano todo; em ano futuro = nada agora).
      * Isentos e meses já existentes ficam de fora (ContribuicaoService.gerarLoteDoJogador).
      */
     private void gerarLoteDoCadastro(Jogador j) {
         Integer ano = anoVigente();
         if (ano != null) {
-            contribuicaoService.gerarLoteDoJogador(j, ano,
-                    ContribuicaoService.mesInicialDoLote(ano, j.getDataAdmissao()));
+            contribuicaoService.gerarLoteDoJogador(j, ano, regraCobranca.primeiroMes(ano, j));
         }
     }
 
-    /** Edição: só os meses a partir do mês atual ou da admissão, o que for mais tarde. */
+    /** Edição: só os meses a partir do mês atual ou do início da cobrança, o que for mais tarde. */
     private void gerarLoteAoDeixarDeSerIsento(Jogador j) {
         Integer ano = anoVigente();
         if (ano == null) {
             return;
         }
         LocalDate hoje = LocalDate.now(relogio);
-        LocalDate admissao = j.getDataAdmissao();
-        LocalDate inicio = (admissao != null && admissao.isAfter(hoje)) ? admissao : hoje;
-        contribuicaoService.gerarLoteDoJogador(j, ano, ContribuicaoService.mesInicialDoLote(ano, inicio));
+        LocalDate inicioCobranca = regraCobranca.inicioCobranca(j);
+        LocalDate inicio = inicioCobranca.isAfter(hoje) ? inicioCobranca : hoje;
+        contribuicaoService.gerarLoteDoJogador(j, ano, regraCobranca.primeiroMes(ano, inicio));
     }
 
     /** Ano da temporada VIGENTE, ou null se não houver (aí nenhum lote é gerado). */

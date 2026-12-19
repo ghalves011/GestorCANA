@@ -8,6 +8,9 @@ import br.com.cana.gestorcana_api.entity.StatusTemporada;
 import br.com.cana.gestorcana_api.entity.Temporada;
 import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.TemporadaRepository;
+import br.com.cana.gestorcana_api.dto.InadimplenteDTO;
+import br.com.cana.gestorcana_api.repository.JogadorRepository;
+import br.com.cana.gestorcana_api.util.RegraCobranca;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,6 +23,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -61,6 +65,10 @@ class LoteCadastroJogadorTest {
     private ContribuicaoService contribuicaoService;
     @Autowired
     private MensalidadeService mensalidadeService;
+    @Autowired
+    private RegraCobranca regraCobranca;
+    @Autowired
+    private JogadorRepository jogadorRepository;
 
     private final List<Jogador> criados = new ArrayList<>();
 
@@ -273,11 +281,87 @@ class LoteCadastroJogadorTest {
     }
 
     @Test
-    @DisplayName("mesInicialDoLote: sem data ou ano anterior = 1, mesmo ano = mês, ano futuro = 13")
-    void mesInicialDoLote() {
-        assertEquals(1, ContribuicaoService.mesInicialDoLote(ANO, null));
-        assertEquals(1, ContribuicaoService.mesInicialDoLote(ANO, LocalDate.of(ANO - 3, 7, 1)));
-        assertEquals(7, ContribuicaoService.mesInicialDoLote(ANO, LocalDate.of(ANO, 7, 31)));
-        assertEquals(13, ContribuicaoService.mesInicialDoLote(ANO, LocalDate.of(ANO + 1, 1, 1)));
+    @DisplayName("Primeiro mês do lote: sem data ou ano anterior = 1, mesmo ano = mês, ano futuro = 13")
+    void primeiroMesDoLote() {
+        assertEquals(1, regraCobranca.primeiroMes(ANO, (LocalDate) null));
+        assertEquals(1, regraCobranca.primeiroMes(ANO, LocalDate.of(ANO - 3, 7, 1)));
+        assertEquals(7, regraCobranca.primeiroMes(ANO, LocalDate.of(ANO, 7, 31)));
+        assertEquals(13, regraCobranca.primeiroMes(ANO, LocalDate.of(ANO + 1, 1, 1)));
+    }
+
+    // --- Início da cobrança: max(admissão, 2026-01-01), com a temporada vigente em 2026 ---
+
+    private static final int ANO_2026 = 2026;
+
+    private void vigente2026() {
+        Temporada t = new Temporada();
+        t.setAno(ANO_2026);
+        when(temporadaRepository.findByStatus(StatusTemporada.VIGENTE)).thenReturn(Optional.of(t));
+    }
+
+    /** (ano, mês, situação) de todas as contribuições do jogador, de qualquer ano. */
+    private List<String> todasAsContribuicoes(Jogador j) {
+        return jdbc.queryForList("select ano || '-' || mes || '-' || situacao from contribuicao "
+                + "where jogador_id = ? order by id", String.class, j.getId());
+    }
+
+    @Test
+    @DisplayName("Cadastro com admissão antiga (2015): lote de janeiro a dezembro de 2026, sem anos anteriores")
+    void cadastroComAdmissaoAntiga() {
+        vigente2026();
+        Jogador j = cadastrar(novo("Veterano", "Meia", LocalDate.of(2015, 3, 10)));
+
+        assertEquals(meses(1, 12), contribuicaoRepository.findByJogadorIdAndAno(j.getId(), ANO_2026).stream()
+                .map(Contribuicao::getMes).sorted().toList());
+        assertEquals(12, todasAsContribuicoes(j).size(), "nenhum mês de 2025 ou antes");
+        assertEquals(LocalDate.of(2015, 3, 10), jogadorRepository.findById(j.getId()).orElseThrow().getDataAdmissao(),
+                "o cadastro guarda a admissão verdadeira");
+    }
+
+    @Test
+    @DisplayName("Regressão: admissão em 06/2026 começa em junho; em 01/01/2026, em janeiro (igual a hoje)")
+    void cadastroComAdmissaoDe2026() {
+        vigente2026();
+        Jogador junho = cadastrar(novo("Junho", "Meia", LocalDate.of(2026, 6, 15)));
+        Jogador fundador = cadastrar(novo("Fundador", "Meia", LocalDate.of(2026, 1, 1)));
+
+        assertEquals(meses(6, 12), contribuicaoRepository.findByJogadorIdAndAno(junho.getId(), ANO_2026).stream()
+                .map(Contribuicao::getMes).sorted().toList());
+        assertEquals(meses(1, 12), contribuicaoRepository.findByJogadorIdAndAno(fundador.getId(), ANO_2026).stream()
+                .map(Contribuicao::getMes).sorted().toList());
+    }
+
+    @Test
+    @DisplayName("Editar a admissão de 01/01/2026 para 2015: nada é criado nem apagado e a inadimplência não muda")
+    void editarAdmissaoParaDataAntiga() {
+        vigente2026();
+        Jogador j = cadastrar(novo("Edicao", "Meia", LocalDate.of(2026, 1, 1)));
+        // Paga janeiro a março: abril em diante fica em aberto
+        for (int mes = 1; mes <= 3; mes++) {
+            contribuicaoService.registrarPagamento(j.getId(), mes, ANO_2026);
+        }
+        InadimplenciaService inadimplencia = new InadimplenciaService(contribuicaoRepository, jogadorRepository,
+                regraCobranca, Clock.fixed(Instant.parse("2026-12-19T15:00:00Z"), ZoneId.of("America/Sao_Paulo")));
+
+        List<String> contribuicoesAntes = todasAsContribuicoes(j);
+        List<InadimplenteDTO> dividaAntes = dividasDo(inadimplencia, j, ANO_2026);
+        List<InadimplenteDTO> dividaAnteriorAntes = dividasDo(inadimplencia, j, 2025);
+        boolean podeJogarAntes = contribuicaoService.podeJogar(j.getId());
+        assertEquals(1, dividaAntes.size());
+        assertEquals(meses(4, 12), dividaAntes.get(0).meses().stream().map(InadimplenteDTO.MesDevidoDTO::mes).toList());
+
+        // A mesma edição que o desktop faz: o cadastro inteiro, só com a admissão trocada
+        j.setDataAdmissao(LocalDate.of(2015, 3, 10));
+        assertEquals("OK", jogadorService.atualizarJogador(j));
+
+        assertEquals(LocalDate.of(2015, 3, 10), jogadorRepository.findById(j.getId()).orElseThrow().getDataAdmissao());
+        assertEquals(contribuicoesAntes, todasAsContribuicoes(j), "nenhuma contribuição criada ou apagada");
+        assertEquals(dividaAntes, dividasDo(inadimplencia, j, ANO_2026));
+        assertEquals(dividaAnteriorAntes, dividasDo(inadimplencia, j, 2025));
+        assertEquals(podeJogarAntes, contribuicaoService.podeJogar(j.getId()));
+    }
+
+    private static List<InadimplenteDTO> dividasDo(InadimplenciaService s, Jogador j, int ano) {
+        return s.listarDividasVencidas(ano, 12).stream().filter(d -> d.jogadorId().equals(j.getId())).toList();
     }
 }

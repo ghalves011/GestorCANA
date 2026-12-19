@@ -407,12 +407,14 @@ class ContribuicaoServiceTest {
     }
 
     @Test
-    @DisplayName("Lote de ano sem valor de mensalidade cadastrado: erro claro e nada é gravado")
-    void loteSemValorCadastrado() {
+    @DisplayName("Lote de ano anterior ao início da cobrança (2025): erro claro, nunca um lote vazio com sucesso")
+    void loteAntesDoInicioDaCobranca() {
         Jogador j = jogadorAdmitido("Lote Sem Valor", LocalDate.of(2020, 1, 1));
         RegraNegocioException e = assertThrows(RegraNegocioException.class, () -> service.gerarLoteAnual(2025));
-        assertTrue(e.getMessage().contains("Não há valor de mensalidade cadastrado para Janeiro/2025"), e.getMessage());
-        assertThrows(RegraNegocioException.class, () -> service.gerarLoteDoJogador(j, 2025, 1));
+        assertEquals("A cobrança começa em Janeiro/2026: não há lote de mensalidades para 2025.", e.getMessage());
+        // Chamado direto, o lote de um jogador continua dando o erro da V7 (2025 não tem valor cadastrado)
+        RegraNegocioException v7 = assertThrows(RegraNegocioException.class, () -> service.gerarLoteDoJogador(j, 2025, 1));
+        assertTrue(v7.getMessage().contains("Não há valor de mensalidade cadastrado para Janeiro/2025"), v7.getMessage());
         em.flush();
         assertEquals(List.of(), contribuicaoRepository.findByJogadorIdAndAno(j.getId(), 2025));
     }

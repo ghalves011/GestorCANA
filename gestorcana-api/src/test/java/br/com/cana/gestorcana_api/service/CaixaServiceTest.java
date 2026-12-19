@@ -12,6 +12,7 @@ import br.com.cana.gestorcana_api.exception.ValidacaoException;
 import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.DespesaRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
+import br.com.cana.gestorcana_api.util.RegraCobranca;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -83,7 +84,7 @@ class CaixaServiceTest {
 
     private CaixaService comAgora(String instanteUtc) {
         return new CaixaService(contribuicaoRepository, despesaRepository, jogadorRepository,
-                Clock.fixed(Instant.parse(instanteUtc), FUSO));
+                new RegraCobranca("2026-01-01"), Clock.fixed(Instant.parse(instanteUtc), FUSO));
     }
 
     private static List<ItemDespesaPrestacaoDTO> despesasDoModelo() {
@@ -139,7 +140,7 @@ class CaixaServiceTest {
     @Test
     @DisplayName("Contagens por situação: PAGO (com desconto de 100%) = adimplente, PENDENTE = inadimplente, DM = D.M")
     void contagens() {
-        when(contribuicaoRepository.contarSituacoesDoMes(eq(2026), eq(11), anyCollection())).thenReturn(linhas(
+        when(contribuicaoRepository.contarSituacoesDoMes(eq(2026), eq(11), anyCollection(), eq(2026 * 12 + 1))).thenReturn(linhas(
                 new Object[] {SituacaoContribuicao.PAGO, 24L},
                 new Object[] {SituacaoContribuicao.PENDENTE, 22L},
                 new Object[] {SituacaoContribuicao.DM, 3L}));
@@ -164,7 +165,7 @@ class CaixaServiceTest {
     @Test
     @DisplayName("Mês atual e meses futuros são recusados; o mês anterior é aceito")
     void soMesesFinalizados() {
-        when(contribuicaoRepository.contarSituacoesDoMes(anyInt(), anyInt(), anyCollection())).thenReturn(linhas());
+        when(contribuicaoRepository.contarSituacoesDoMes(anyInt(), anyInt(), anyCollection(), anyInt())).thenReturn(linhas());
         when(despesaRepository.somarTotalEntre(any(), any())).thenReturn(BigDecimal.ZERO);
 
         ValidacaoException atual = assertThrows(ValidacaoException.class, () -> service.prestacaoContas(2026, 12));

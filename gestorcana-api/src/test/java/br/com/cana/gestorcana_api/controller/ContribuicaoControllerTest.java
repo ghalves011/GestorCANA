@@ -85,6 +85,18 @@ class ContribuicaoControllerTest {
     }
 
     @Test
+    @DisplayName("2b. gerar-lote de ano anterior ao início da cobrança: 409 com mensagem clara, nada gravado")
+    void loteAntesDoInicioDaCobranca() throws Exception {
+        long antes = contribuicaoRepository.count();
+        mockMvc.perform(post("/contribuicoes/gerar-lote")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"ano\": 2025}"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string("A cobrança começa em Janeiro/2026: não há lote de mensalidades para 2025."));
+        org.junit.jupiter.api.Assertions.assertEquals(antes, contribuicaoRepository.count());
+    }
+
+    @Test
     @DisplayName("3. Deve solicitar texto do recibo de pagamento")
     void deveObterTextoRecibo() throws Exception {
         mockMvc.perform(get("/contribuicoes/recibo")

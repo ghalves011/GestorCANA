@@ -11,6 +11,7 @@ import br.com.cana.gestorcana_api.exception.ValidacaoException;
 import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.DespesaRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
+import br.com.cana.gestorcana_api.util.RegraCobranca;
 import br.com.cana.gestorcana_api.util.RegraJogador;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -59,20 +60,22 @@ public class CaixaService {
     private final ContribuicaoRepository contribuicaoRepository;
     private final DespesaRepository despesaRepository;
     private final JogadorRepository jogadorRepository;
+    private final RegraCobranca regraCobranca;
     private final Clock relogio;
 
     @Autowired
     public CaixaService(ContribuicaoRepository contribuicaoRepository, DespesaRepository despesaRepository,
-                        JogadorRepository jogadorRepository) {
-        this(contribuicaoRepository, despesaRepository, jogadorRepository, Clock.system(FUSO_BRASIL));
+                        JogadorRepository jogadorRepository, RegraCobranca regraCobranca) {
+        this(contribuicaoRepository, despesaRepository, jogadorRepository, regraCobranca, Clock.system(FUSO_BRASIL));
     }
 
     // Usado nos testes para fixar o "agora".
     CaixaService(ContribuicaoRepository contribuicaoRepository, DespesaRepository despesaRepository,
-                 JogadorRepository jogadorRepository, Clock relogio) {
+                 JogadorRepository jogadorRepository, RegraCobranca regraCobranca, Clock relogio) {
         this.contribuicaoRepository = contribuicaoRepository;
         this.despesaRepository = despesaRepository;
         this.jogadorRepository = jogadorRepository;
+        this.regraCobranca = regraCobranca;
         this.relogio = relogio;
     }
 
@@ -139,12 +142,13 @@ public class CaixaService {
         }
 
         // Contagens: só jogadores ativos com contribuição gerada para o mês, sem goleiros e avulsos
-        // e sem quem foi admitido depois do mês (MesCobravel)
+        // e sem os meses anteriores ao início da cobrança do jogador (RegraCobranca)
         long adimplentes = 0;
         long inadimplentes = 0;
         long dm = 0;
         List<Integer> idsIsentos = RegraJogador.idsIsentosMensalidade(jogadorRepository.findAll());
-        for (Object[] linha : contribuicaoRepository.contarSituacoesDoMes(ano, mes, idsIsentos)) {
+        for (Object[] linha : contribuicaoRepository.contarSituacoesDoMes(ano, mes, idsIsentos,
+                regraCobranca.inicioCobrancaEmMeses())) {
             SituacaoContribuicao situacao = (SituacaoContribuicao) linha[0];
             long quantidade = ((Number) linha[1]).longValue();
             switch (situacao) {

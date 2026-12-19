@@ -9,6 +9,7 @@ import br.com.cana.gestorcana_api.entity.SituacaoContribuicao;
 import br.com.cana.gestorcana_api.exception.ValidacaoException;
 import br.com.cana.gestorcana_api.repository.ContribuicaoRepository;
 import br.com.cana.gestorcana_api.repository.JogadorRepository;
+import br.com.cana.gestorcana_api.util.RegraCobranca;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,11 +40,13 @@ class InadimplenciaIntegracaoTest {
     private ContribuicaoRepository contribuicaoRepository;
     @Autowired
     private JogadorRepository jogadorRepository;
+    @Autowired
+    private RegraCobranca regraCobranca;
 
     /** Serviço com "agora" fixo, dado em horário de Brasília (UTC-3). */
     private InadimplenciaService servicoEm(String dataHoraBrasilia) {
         Instant instante = Instant.parse(dataHoraBrasilia + "-03:00");
-        return new InadimplenciaService(contribuicaoRepository, jogadorRepository,
+        return new InadimplenciaService(contribuicaoRepository, jogadorRepository, regraCobranca,
                 Clock.fixed(instante, ZoneId.of("America/Sao_Paulo")));
     }
 
@@ -184,7 +187,7 @@ class InadimplenciaIntegracaoTest {
     @DisplayName("O fuso é o de São Paulo: 11/12 às 01h UTC ainda é dia 10 no Brasil")
     void fusoDeSaoPaulo() {
         montarCenario();
-        InadimplenciaService s = new InadimplenciaService(contribuicaoRepository, jogadorRepository,
+        InadimplenciaService s = new InadimplenciaService(contribuicaoRepository, jogadorRepository, regraCobranca,
                 Clock.fixed(Instant.parse(ANO + "-12-11T01:00:00Z"), ZoneId.of("UTC")));
         assertEquals(11, s.relatorio(null, null).ateMes());
     }
@@ -277,7 +280,7 @@ class InadimplenciaIntegracaoTest {
     void casoAlexsandro() {
         Jogador alex = comLoteAntigo("Alexsandro", LocalDate.of(ANO, 9, 1));
         // Pagamento e estorno pelo serviço de verdade, o mesmo das telas
-        ContribuicaoService contribuicoes = new ContribuicaoService(contribuicaoRepository, jogadorRepository);
+        ContribuicaoService contribuicoes = new ContribuicaoService(contribuicaoRepository, jogadorRepository, regraCobranca);
         int id = alex.getId();
 
         conferir("passo 1", alex, "Set, Out, Nov", "150.00");

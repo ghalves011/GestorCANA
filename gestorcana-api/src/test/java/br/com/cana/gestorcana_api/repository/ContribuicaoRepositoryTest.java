@@ -3,6 +3,7 @@ package br.com.cana.gestorcana_api.repository;
 import br.com.cana.gestorcana_api.entity.Contribuicao;
 import br.com.cana.gestorcana_api.entity.Jogador;
 import br.com.cana.gestorcana_api.entity.SituacaoContribuicao;
+import br.com.cana.gestorcana_api.util.RegraCobranca;
 import br.com.cana.gestorcana_api.util.RegraJogador;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,8 @@ class ContribuicaoRepositoryTest {
     private ContribuicaoRepository contribuicaoRepository;
     @Autowired
     private JogadorRepository jogadorRepository;
+    @Autowired
+    private RegraCobranca regraCobranca;
 
     private Jogador jogador(String nome, String posicao, boolean ativo) {
         Jogador j = new Jogador();
@@ -53,7 +56,7 @@ class ContribuicaoRepositoryTest {
     /** Mesmo caminho do resumo da virada: isentos calculados por RegraJogador. */
     private long contar(int ultimoMesVencido) {
         return contribuicaoRepository.contarPendentesVencidas(ANO, ultimoMesVencido,
-                RegraJogador.idsIsentosMensalidade(jogadorRepository.findAll()));
+                RegraJogador.idsIsentosMensalidade(jogadorRepository.findAll()), regraCobranca.inicioCobrancaEmMeses());
     }
 
     @Test
